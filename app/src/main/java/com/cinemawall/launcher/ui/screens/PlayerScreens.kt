@@ -1,0 +1,432 @@
+package com.cinemawall.launcher.ui.screens
+
+import android.content.Context
+import android.view.KeyEvent
+import android.view.View
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.cinemawall.launcher.CinemaWallApp
+import com.cinemawall.launcher.data.IptvRepository
+import com.cinemawall.launcher.data.Prefs
+import com.cinemawall.launcher.ui.AutoFocus
+import com.cinemawall.launcher.ui.DisplayFont
+import com.cinemawall.launcher.ui.Eyebrow
+import com.cinemawall.launcher.ui.LiveBadge
+import com.cinemawall.launcher.ui.LocalCw
+import com.cinemawall.launcher.ui.Navigator
+import com.cinemawall.launcher.ui.ProgressLine
+import com.cinemawall.launcher.ui.Route
+import com.cinemawall.launcher.ui.clock
+import com.cinemawall.launcher.ui.rememberNow
+import com.cinemawall.launcher.ui.tvFocusable
+import kotlinx.coroutines.delay
+
+// ---------------------------------------------------------------------------
+// Player helpers
+// ---------------------------------------------------------------------------
+
+@OptIn(UnstableApi::class)
+fun buildPlayer(context: Context): ExoPlayer {
+    val http = DefaultHttpDataSource.Factory()
+        .setUserAgent(IptvRepository.USER_AGENT)
+        .setAllowCrossProtocolRedirects(true)
+        .setConnectTimeoutMs(15_000)
+        .setReadTimeoutMs(20_000)
+    return ExoPlayer.Builder(context)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
+        .build()
+}
+
+fun mediaItemFor(url: String): MediaItem {
+    val b = MediaItem.Builder().setUri(url)
+    val u = url.lowercase().substringBefore('?')
+    when {
+        u.endsWith(".m3u8") || u.contains("/hls/") -> b.setMimeType(MimeTypes.APPLICATION_M3U8)
+        u.endsWith(".ts") -> b.setMimeType(MimeTypes.VIDEO_MP2T)
+    }
+    return b.build()
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+fun PlayerSurface(player: ExoPlayer, modifier: Modifier = Modifier, controls: Boolean = false) {
+    AndroidView(
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                this.player = player
+                useController = controls
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                setShutterBackgroundColor(android.graphics.Color.BLACK)
+                if (controls) {
+                    controllerShowTimeoutMs = 4000
+                    setShowNextButton(false)
+                    setShowPreviousButton(false)
+                    isFocusable = true
+                    post { requestFocus() }
+                } else {
+                    isFocusable = false
+                    descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                }
+            }
+        },
+        modifier = modifier,
+    )
+}
+
+/** Small muted live preview used in the TV guide. */
+@OptIn(UnstableApi::class)
+@Composable
+fun LivePreview(url: String?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val player = remember { buildPlayer(context).apply { volume = 0f; playWhenReady = true } }
+    DisposableEffect(Unit) { onDispose { player.release() } }
+    LaunchedEffect(url) {
+        player.stop()
+        player.clearMediaItems()
+        if (url != null) {
+            delay(800) // wait until the remote settles on a channel
+            player.setMediaItem(mediaItemFor(url))
+            player.prepare()
+        }
+    }
+    AndroidView(
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                this.player = player
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                isFocusable = false
+                setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                visibility = View.VISIBLE
+            }
+        },
+        modifier = modifier,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Watching live TV
+// ---------------------------------------------------------------------------
+
+@Composable
+fun LivePlayerScreen(nav: Navigator, channelId: String) {
+    val app = CinemaWallApp.instance
+    val prefs = app.prefs
+    val cw = LocalCw.current
+    val iptv by app.iptv.state.collectAsState()
+    val context = LocalContext.current
+    val now = rememberNow(10_000L)
+
+    val list = remember(iptv.channels, channelId) {
+        val favs = prefs.favourites.mapNotNull { iptv.channel(it) }
+        if (favs.any { it.id == channelId }) favs else iptv.channels
+    }
+    var index by remember(list) { mutableIntStateOf(list.indexOfFirst { it.id == channelId }.coerceAtLeast(0)) }
+    val channel = list.getOrNull(index)
+
+    val player = remember { buildPlayer(context).apply { playWhenReady = true } }
+    var error by remember { mutableStateOf<String?>(null) }
+    var showBanner by remember { mutableStateOf(true) }
+    var bannerToken by remember { mutableIntStateOf(0) }
+    var showList by remember { mutableStateOf(false) }
+    val rootFocus = remember { FocusRequester() }
+
+    DisposableEffect(Unit) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(e: PlaybackException) {
+                error = "This channel isn't playing right now (${e.errorCodeName})."
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) error = null
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    LaunchedEffect(channel?.id) {
+        if (channel == null) return@LaunchedEffect
+        prefs.lastChannel = channel.id
+        error = null
+        player.setMediaItem(mediaItemFor(channel.url))
+        player.prepare()
+        showBanner = true
+        bannerToken++
+    }
+    LaunchedEffect(bannerToken) {
+        delay(5000)
+        showBanner = false
+    }
+    LaunchedEffect(showList) {
+        if (!showList) {
+            delay(80)
+            try { rootFocus.requestFocus() } catch (_: Exception) {}
+        }
+    }
+
+    BackHandler(enabled = showList) { showList = false }
+
+    fun step(d: Int) {
+        if (list.isEmpty()) return
+        index = (index + d + list.size) % list.size
+    }
+
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .onKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown || showList) return@onKeyEvent false
+                when (e.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { step(-1); true }
+                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { step(1); true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showList = true; true }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> {
+                        showBanner = true; bannerToken++; true
+                    }
+                    KeyEvent.KEYCODE_MENU -> {
+                        channel?.let { prefs.toggleFavourite(it.id) }
+                        showBanner = true; bannerToken++; true
+                    }
+                    else -> false
+                }
+            }
+            .focusRequester(rootFocus)
+            .focusable()
+    ) {
+        PlayerSurface(player, Modifier.fillMaxSize())
+
+        if (channel == null) {
+            Text("No channels yet — add a playlist in Settings.", color = Color.White, fontSize = 20.sp, modifier = Modifier.align(Alignment.Center))
+        }
+
+        error?.let {
+            Column(
+                Modifier.align(Alignment.Center).clip(RoundedCornerShape(18.dp)).background(Color(0xCC140D1C)).padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(it, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("Press up or down to try another channel.", color = cw.muted, fontSize = 15.sp)
+            }
+        }
+
+        if (showBanner && channel != null && !showList) {
+            val prog = iptv.nowOn(channel, now)
+            val next = iptv.nextAfter(channel, now)
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0xE60A0610))
+                )
+            )
+            Row(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 48.dp, vertical = 36.dp),
+                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column(
+                    Modifier.size(88.dp).clip(RoundedCornerShape(20.dp)).background(cw.surface2),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("${channel.number}", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Text(channel.name.take(10).uppercase(), color = cw.text2, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LiveBadge()
+                        Eyebrow(channel.name + if (prefs.isFavourite(channel.id)) "  ★" else "")
+                    }
+                    Text(
+                        prog?.title ?: channel.name, color = Color.White, fontSize = 38.sp, fontFamily = DisplayFont,
+                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (prog != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(clock(prog.start), color = cw.text2, fontSize = 14.sp)
+                            ProgressLine(prog.progress(now), Modifier.weight(1f))
+                            Text(clock(prog.stop), color = cw.text2, fontSize = 14.sp)
+                        }
+                    }
+                    Text(
+                        (if (next != null) "Next · ${clock(next.start)} ${next.title}   ·   " else "") +
+                            "▲▼ change channel · OK channel list · ≡ favourite",
+                        color = cw.text2, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        if (showList) {
+            ChannelListOverlay(
+                list = list,
+                currentIndex = index,
+                prefs = prefs,
+                nowOf = { c -> iptv.nowOn(c, now)?.title },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) { i ->
+                index = i
+                showList = false
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelListOverlay(
+    list: List<com.cinemawall.launcher.data.Channel>,
+    currentIndex: Int,
+    prefs: Prefs,
+    nowOf: (com.cinemawall.launcher.data.Channel) -> String?,
+    modifier: Modifier = Modifier,
+    onPick: (Int) -> Unit,
+) {
+    val cw = LocalCw.current
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 3).coerceAtLeast(0))
+    val first = remember { FocusRequester() }
+    AutoFocus(first)
+    Column(
+        modifier.padding(28.dp).width(360.dp).fillMaxHeight()
+            .clip(RoundedCornerShape(24.dp)).background(Color(0xE6140D1C)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Channels", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(6.dp))
+        LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            itemsIndexed(list, key = { _, c -> c.id }) { i, c ->
+                val current = i == currentIndex
+                Row(
+                    Modifier.fillMaxWidth().height(58.dp)
+                        .then(if (current) Modifier.focusRequester(first) else Modifier)
+                        .tvFocusable(RoundedCornerShape(14.dp), scale = 1.02f) { onPick(i) }
+                        .background(if (current) cw.surface2 else Color.Transparent)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("${c.number}", color = cw.muted, fontSize = 14.sp, modifier = Modifier.width(40.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            c.name + if (prefs.isFavourite(c.id)) " ★" else "", color = Color.White, fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        nowOf(c)?.let { Text(it, color = cw.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Watching a film or episode
+// ---------------------------------------------------------------------------
+
+@Composable
+fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
+    val app = CinemaWallApp.instance
+    val prefs = app.prefs
+    val context = LocalContext.current
+    val cw = LocalCw.current
+    val player = remember { buildPlayer(context).apply { playWhenReady = true } }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun save() {
+        val dur = player.duration.let { if (it == C.TIME_UNSET || it < 0) 0L else it }
+        prefs.saveResume(
+            Prefs.Resume(
+                key = r.key, title = r.title, subtitle = r.subtitle, art = r.art, url = r.url,
+                position = player.currentPosition.coerceAtLeast(0L), duration = dur,
+                seriesId = r.seriesId, updated = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    DisposableEffect(Unit) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(e: PlaybackException) {
+                error = "This title won't play right now (${e.errorCodeName})."
+            }
+        }
+        player.addListener(listener)
+        r.seriesId?.let { prefs.setLastEpisode(it, r.url) }
+        player.setMediaItem(mediaItemFor(r.url), prefs.resumePosition(r.key))
+        player.prepare()
+        onDispose {
+            save()
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000)
+            if (player.isPlaying) save()
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        PlayerSurface(player, Modifier.fillMaxSize(), controls = true)
+        error?.let {
+            Column(
+                Modifier.align(Alignment.Center).clip(RoundedCornerShape(18.dp)).background(Color(0xCC140D1C)).padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(it, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("Press Back to return.", color = cw.muted, fontSize = 15.sp)
+            }
+        }
+    }
+}

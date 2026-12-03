@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.CinemaWall" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/cw_base</item>
+        <item name="android:colorBackground">@color/cw_base</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+    <color name="cw_base">#FF140D1C</color>
+</resources>

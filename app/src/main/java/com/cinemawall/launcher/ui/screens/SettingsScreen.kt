@@ -1,0 +1,377 @@
+package com.cinemawall.launcher.ui.screens
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.cinemawall.launcher.BuildConfig
+import com.cinemawall.launcher.CinemaWallApp
+import com.cinemawall.launcher.data.PhoneSetupServer
+import com.cinemawall.launcher.service.HomeButtonService
+import com.cinemawall.launcher.ui.AutoFocus
+import com.cinemawall.launcher.ui.DisplayFont
+import com.cinemawall.launcher.ui.LocalCw
+import com.cinemawall.launcher.ui.Navigator
+import com.cinemawall.launcher.ui.Pill
+import com.cinemawall.launcher.ui.SceneArt
+import com.cinemawall.launcher.ui.Themes
+import com.cinemawall.launcher.ui.clock
+import com.cinemawall.launcher.ui.rememberNow
+import com.cinemawall.launcher.ui.tvFocusable
+import kotlinx.coroutines.delay
+
+private enum class Section(val label: String) {
+    Live("Live TV & guide"), Home("Home screen"), HomeButton("Home button"), Apps("Apps"), About("About")
+}
+
+@Composable
+fun SettingsScreen(nav: Navigator) {
+    val cw = LocalCw.current
+    val now = rememberNow()
+    var section by remember { mutableStateOf(Section.Live) }
+    val first = remember { FocusRequester() }
+    AutoFocus(first)
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Pill("Back", icon = Icons.Filled.ArrowBack) { nav.back() }
+            Text("Settings", color = Color.White, fontSize = 34.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text(clock(now), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(28.dp))
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+            Column(Modifier.width(280.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Section.entries.forEachIndexed { i, s ->
+                    var focused by remember { mutableStateOf(false) }
+                    val selected = s == section
+                    Box(
+                        Modifier.fillMaxWidth().height(50.dp)
+                            .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                            .onFocusChanged { focused = it.isFocused; if (it.isFocused) section = s }
+                            .tvFocusable(RoundedCornerShape(14.dp), scale = 1.03f, ring = false) { section = s }
+                            .background(
+                                when {
+                                    focused -> Color.White
+                                    selected -> cw.surface2
+                                    else -> Color.Transparent
+                                }
+                            )
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            s.label, fontSize = 17.sp,
+                            color = if (focused) cw.base else Color.White,
+                            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                when (section) {
+                    Section.Live -> LiveSettings()
+                    Section.Home -> HomeSettings()
+                    Section.HomeButton -> HomeButtonSettings()
+                    Section.Apps -> AppsSettings()
+                    Section.About -> AboutSettings()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Heading(title: String, body: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text(body, color = LocalCw.current.muted, fontSize = 15.sp)
+    }
+}
+
+@Composable
+private fun Card(content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LocalCw.current.surface).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) { content() }
+}
+
+@Composable
+fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    val cw = LocalCw.current
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().height(60.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .tvFocusable(RoundedCornerShape(14.dp), scale = 1.02f) { onChange(!value) }
+            .background(if (focused) cw.surface2 else cw.surface)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Box(
+            Modifier.width(48.dp).height(28.dp).clip(RoundedCornerShape(50))
+                .background(if (value) cw.accent else Color(0xFF4A3F57))
+                .padding(4.dp),
+            contentAlignment = if (value) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(Modifier.size(20.dp).clip(CircleShape).background(Color.White))
+        }
+    }
+}
+
+/** Shows a value; press OK to edit it with the on-screen keyboard. */
+@Composable
+private fun EditableField(label: String, value: String, placeholder: String, onSave: (String) -> Unit) {
+    val cw = LocalCw.current
+    var editing by remember { mutableStateOf(false) }
+    var hadFocus by remember { mutableStateOf(false) }
+    var text by remember(value) { mutableStateOf(value) }
+    val fieldFocus = remember { FocusRequester() }
+    val boxFocus = remember { FocusRequester() }
+    var everEdited by remember { mutableStateOf(false) }
+
+    fun finish() {
+        if (!editing) return
+        editing = false
+        hadFocus = false
+        onSave(text.trim())
+    }
+
+    LaunchedEffect(editing) {
+        delay(60)
+        try {
+            if (editing) fieldFocus.requestFocus() else if (everEdited) boxFocus.requestFocus()
+        } catch (_: Exception) {}
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, color = cw.text2, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        if (editing) {
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = 16.sp, fontFamily = FontFamily.Monospace),
+                cursorBrush = SolidColor(cw.accent),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { finish() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus)
+                    .onFocusChanged {
+                        if (it.isFocused) hadFocus = true else if (hadFocus) finish()
+                    }
+                    .clip(RoundedCornerShape(12.dp)).background(cw.surface2)
+                    .border(2.dp, cw.accent, RoundedCornerShape(12.dp))
+                    .padding(16.dp),
+            )
+        } else {
+            var focused by remember { mutableStateOf(false) }
+            Box(
+                Modifier.fillMaxWidth().height(54.dp)
+                    .focusRequester(boxFocus)
+                    .onFocusChanged { focused = it.isFocused }
+                    .tvFocusable(RoundedCornerShape(12.dp), scale = 1.02f) { everEdited = true; editing = true }
+                    .background(if (focused) cw.surface2 else cw.surface)
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    value.ifBlank { placeholder }, color = if (value.isBlank()) cw.muted else Color.White,
+                    fontSize = 15.sp, fontFamily = if (value.isBlank()) FontFamily.Default else FontFamily.Monospace,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveSettings() {
+    val app = CinemaWallApp.instance
+    val prefs = app.prefs
+    val cw = LocalCw.current
+    val iptv by app.iptv.state.collectAsState()
+    val server = remember { PhoneSetupServer(prefs) { app.iptv.refresh() } }
+    DisposableEffect(Unit) {
+        server.start()
+        onDispose { server.stop() }
+    }
+
+    Heading("Live TV & guide", "Your playlist and TV guide fill the Home screen, Live TV, Movies and Series.")
+
+    Card {
+        Text("Easiest: set it up from your phone", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            server.address?.let { "On a phone on the same Wi-Fi, open  $it  and paste your addresses there." }
+                ?: "Connect the stick to Wi-Fi to set this up from your phone.",
+            color = cw.text2, fontSize = 15.sp,
+        )
+    }
+
+    EditableField("Playlist address (M3U)", prefs.m3uUrl, "Press OK to type it in") {
+        if (it != prefs.m3uUrl) { prefs.m3uUrl = it; app.iptv.refresh() }
+    }
+    EditableField("TV guide address (XMLTV) — optional", prefs.epgUrl, "Leave blank to use the one in your playlist") {
+        if (it != prefs.epgUrl) { prefs.epgUrl = it; app.iptv.refresh() }
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Pill(if (iptv.loading) "Updating…" else "Refresh now", icon = Icons.Filled.Refresh) { app.iptv.refresh() }
+        Text(
+            iptv.error ?: iptv.status.ifBlank { "Not loaded yet" } +
+                if (prefs.lastRefresh > 0) " · updated ${clock(prefs.lastRefresh)}" else "",
+            color = if (iptv.error != null) Color(0xFFFF8A8A) else cw.muted, fontSize = 14.sp,
+            modifier = Modifier.weight(1f), maxLines = 2,
+        )
+    }
+
+    ToggleRow("Show live channels on Home", prefs.showLiveOnHome) { prefs.showLiveOnHome = it }
+    ToggleRow("Start on last channel when the TV turns on", prefs.startOnLastChannel) { prefs.startOnLastChannel = it }
+    ToggleRow("Hide channels with no guide", prefs.hideNoGuide) { prefs.hideNoGuide = it }
+}
+
+@Composable
+private fun HomeSettings() {
+    val app = CinemaWallApp.instance
+    val prefs = app.prefs
+    val cw = LocalCw.current
+    Heading("Home screen", "Pick a colour theme. Your dock of apps is arranged from the Apps tab.")
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Themes.forEach { t ->
+            val selected = prefs.theme == t.name
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().height(110.dp)
+                        .tvFocusable(RoundedCornerShape(14.dp)) { prefs.theme = t.name }
+                        .border(if (selected) 3.dp else 0.dp, if (selected) t.accent else Color.Transparent, RoundedCornerShape(14.dp))
+                ) {
+                    SceneArt(t.name, Modifier.fillMaxSize(), scene = t.heroScene)
+                    Box(Modifier.fillMaxSize().background(t.tint.copy(alpha = 0.45f)))
+                    Box(Modifier.align(Alignment.BottomStart).padding(12.dp).size(22.dp).clip(CircleShape).background(t.accent))
+                }
+                Text(t.name + if (selected) " · in use" else "", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(t.blurb, color = cw.muted, fontSize = 13.sp)
+            }
+        }
+    }
+    Pill("Reset the app dock to default") { prefs.resetPinned() }
+}
+
+fun isHomeServiceEnabled(context: Context): Boolean {
+    val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+    return enabled.split(':').any { it.startsWith(context.packageName + "/") }
+}
+
+@Composable
+private fun HomeButtonSettings() {
+    val app = CinemaWallApp.instance
+    val prefs = app.prefs
+    val cw = LocalCw.current
+    val context = LocalContext.current
+    val now = rememberNow(3_000L)
+    val enabled = remember(now) { isHomeServiceEnabled(context) }
+
+    Heading(
+        "Home button",
+        "Fire TV always opens Amazon's home screen. Cinema Wall can step in straight after, the same way Projectivy does.",
+    )
+    Card {
+        Text(
+            if (enabled) "✓  Home button helper is switched on" else "Home button helper is off",
+            color = if (enabled) Color(0xFFB9F2C9) else Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            "Turn on “${"Cinema Wall Home button"}” in Settings › Accessibility. If it isn't listed there, " +
+                "run this once from a computer with ADB:",
+            color = cw.text2, fontSize = 15.sp,
+        )
+        Text(
+            "adb shell settings put secure enabled_accessibility_services ${context.packageName}/${HomeButtonService::class.java.name}\n" +
+                "adb shell settings put secure accessibility_enabled 1",
+            color = cw.accent, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Pill("Open accessibility settings", primary = true) {
+            val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try { context.startActivity(i) } catch (_: Exception) { app.apps.openSystemSettings() }
+        }
+    }
+    ToggleRow("Open Cinema Wall when Home is pressed", prefs.homeOverride) { prefs.homeOverride = it }
+}
+
+@Composable
+private fun AppsSettings() {
+    val app = CinemaWallApp.instance
+    Heading("Apps", "Hidden apps are listed at the bottom of the Apps tab, where you can show them again.")
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Pill("Open Fire TV settings") { app.apps.openSystemSettings() }
+    }
+}
+
+@Composable
+private fun AboutSettings() {
+    val cw = LocalCw.current
+    Heading("About", "Cinema Wall ${BuildConfig.VERSION_NAME}")
+    Card {
+        Text("Remote shortcuts", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "≡ Menu on a channel: add or remove a favourite\n" +
+                "≡ Menu on an app: pin, move or hide it\n" +
+                "While watching live: ▲▼ change channel, OK channel list, ◀▶ show what's on",
+            color = cw.text2, fontSize = 15.sp, lineHeight = 22.sp,
+        )
+    }
+}

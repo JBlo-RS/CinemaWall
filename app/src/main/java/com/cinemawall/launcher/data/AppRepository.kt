@@ -1,0 +1,93 @@
+package com.cinemawall.launcher.data
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/** The apps installed on the stick, with their real icons. */
+class AppRepository(private val context: Context, private val scope: CoroutineScope) {
+
+    private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
+    val apps: StateFlow<List<AppEntry>> = _apps
+
+    fun reload() {
+        scope.launch(Dispatchers.IO) {
+            _apps.value = try { query() } catch (_: Exception) { _apps.value }
+        }
+    }
+
+    private fun query(): List<AppEntry> {
+        val pm = context.packageManager
+        val found = LinkedHashMap<String, Pair<ResolveInfo, String>>()
+        val categories = listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
+        for (cat in categories) {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(cat)
+            @Suppress("DEPRECATION")
+            val list = pm.queryIntentActivities(intent, 0)
+            for (ri in list) {
+                val pkg = ri.activityInfo.packageName
+                if (pkg == context.packageName) continue
+                if (!found.containsKey(pkg)) found[pkg] = ri to cat
+            }
+        }
+        return found.values.map { (ri, cat) ->
+            val ai = ri.activityInfo
+            val icon = try {
+                ri.loadIcon(pm)?.toBitmap(160, 160)?.asImageBitmap()
+            } catch (_: Exception) { null }
+            val banner = try {
+                (ai.loadBanner(pm) ?: ai.applicationInfo.loadBanner(pm))?.toBitmap(320, 180)?.asImageBitmap()
+            } catch (_: Exception) { null }
+            AppEntry(
+                packageName = ai.packageName,
+                label = ri.loadLabel(pm)?.toString() ?: ai.packageName,
+                icon = icon,
+                banner = banner,
+                launchIntent = Intent(Intent.ACTION_MAIN)
+                    .addCategory(cat)
+                    .setClassName(ai.packageName, ai.name)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
+            )
+        }.sortedBy { it.label.lowercase() }
+    }
+
+    fun launch(app: AppEntry) {
+        try {
+            context.startActivity(app.launchIntent)
+        } catch (_: Exception) {
+            context.packageManager.getLaunchIntentForPackage(app.packageName)?.let {
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try { context.startActivity(it) } catch (_: Exception) {}
+            }
+        }
+    }
+
+    fun openAppInfo(pkg: String) {
+        val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { context.startActivity(i) } catch (_: Exception) {}
+    }
+
+    fun openSystemSettings() {
+        val i = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { context.startActivity(i) } catch (_: Exception) {}
+    }
+
+    fun isInstalled(pkg: String): Boolean = try {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(pkg, 0)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+}

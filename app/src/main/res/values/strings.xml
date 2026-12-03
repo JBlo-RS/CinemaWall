@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cinema Wall</string>
+    <string name="a11y_label">Cinema Wall Home button</string>
+    <string name="a11y_description">Opens Cinema Wall instead of the Fire TV home screen when you press Home on the remote. It does not read or collect anything on screen.</string>
+</resources>

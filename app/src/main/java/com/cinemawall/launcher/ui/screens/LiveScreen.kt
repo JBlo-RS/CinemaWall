@@ -1,0 +1,262 @@
+package com.cinemawall.launcher.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.cinemawall.launcher.CinemaWallApp
+import com.cinemawall.launcher.data.Channel
+import com.cinemawall.launcher.data.Programme
+import com.cinemawall.launcher.ui.Artwork
+import com.cinemawall.launcher.ui.AutoFocus
+import com.cinemawall.launcher.ui.Chip
+import com.cinemawall.launcher.ui.DisplayFont
+import com.cinemawall.launcher.ui.EmptyNote
+import com.cinemawall.launcher.ui.Eyebrow
+import com.cinemawall.launcher.ui.LiveBadge
+import com.cinemawall.launcher.ui.LocalCw
+import com.cinemawall.launcher.ui.Navigator
+import com.cinemawall.launcher.ui.Pill
+import com.cinemawall.launcher.ui.Route
+import com.cinemawall.launcher.ui.Tab
+import com.cinemawall.launcher.ui.TopBar
+import com.cinemawall.launcher.ui.clock
+import com.cinemawall.launcher.ui.rememberNow
+import com.cinemawall.launcher.ui.tvFocusable
+
+private const val WINDOW_MIN = 120
+private const val CHANNEL_COL = 180
+
+private sealed interface Seg {
+    val minutes: Float
+    data class Show(val p: Programme, override val minutes: Float) : Seg
+    data class Gap(override val minutes: Float) : Seg
+}
+
+private fun segments(progs: List<Programme>?, ws: Long, we: Long): List<Seg> {
+    val out = ArrayList<Seg>()
+    var cursor = ws
+    progs?.filter { it.stop > ws && it.start < we }?.forEach { p ->
+        val s = maxOf(p.start, ws)
+        val e = minOf(p.stop, we)
+        if (s > cursor) out.add(Seg.Gap((s - cursor) / 60_000f))
+        if (e > s) out.add(Seg.Show(p, (e - s) / 60_000f))
+        cursor = maxOf(cursor, e)
+    }
+    if (cursor < we) out.add(Seg.Gap((we - cursor) / 60_000f))
+    return out
+}
+
+@Composable
+fun LiveScreen(nav: Navigator) {
+    val app = CinemaWallApp.instance
+    val prefs = app.prefs
+    val cw = LocalCw.current
+    val iptv by app.iptv.state.collectAsState()
+    val now = rememberNow(30_000L)
+    val ws = now - now % (30 * 60_000L)
+    val we = ws + WINDOW_MIN * 60_000L
+
+    val favs = prefs.favourites.mapNotNull { iptv.channel(it) }
+    val groups = (listOf("Favourites", "All") + iptv.channelGroups).distinct()
+    var group by remember { mutableStateOf(if (favs.isNotEmpty()) "Favourites" else "All") }
+    val shown = when (group) {
+        "Favourites" -> favs
+        "All" -> iptv.channels
+        else -> iptv.channels.filter { it.group == group }
+    }.let { l -> if (prefs.hideNoGuide) l.filter { iptv.epg.containsKey(it.id) } else l }
+
+    var selChannel by remember { mutableStateOf<Channel?>(null) }
+    var selProg by remember { mutableStateOf<Programme?>(null) }
+    val channel = selChannel ?: shown.firstOrNull()
+    val prog = selProg ?: channel?.let { iptv.nowOn(it, now) }
+
+    val firstFocus = remember { FocusRequester() }
+    AutoFocus(firstFocus, group)
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
+        TopBar(Tab.Live, { nav.tab(it) }, { nav.go(Route.Search) }, { nav.go(Route.Settings) })
+        Spacer(Modifier.height(22.dp))
+
+        if (iptv.channels.isEmpty()) {
+            EmptyNote(
+                if (iptv.loading) "Loading channels…" else "No live channels yet",
+                iptv.error ?: "Add your IPTV playlist (and optionally a TV guide) in Settings › Live TV & guide.",
+            )
+            Spacer(Modifier.height(16.dp))
+            Row { Pill("Open settings", primary = true) { nav.go(Route.Settings) } }
+        } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+            // ----- preview and details -----
+            Column(Modifier.width(400.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Box(Modifier.size(400.dp, 225.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)) {
+                    if (channel != null) {
+                        Artwork(channel.logo, channel.name, Modifier.fillMaxSize(), logo = true)
+                        LivePreview(channel.url, Modifier.fillMaxSize())
+                    }
+                    Box(Modifier.padding(12.dp)) { LiveBadge() }
+                }
+                if (channel != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Eyebrow("${channel.number} · ${channel.name}")
+                        Text(
+                            prog?.title ?: channel.name, color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont,
+                            fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 34.sp,
+                        )
+                        if (prog != null) {
+                            val tail = if (prog.isOn(now)) " · ${((prog.stop - now) / 60_000L).coerceAtLeast(0)} min left" else ""
+                            Text("${clock(prog.start)} – ${clock(prog.stop)}$tail", color = cw.text2, fontSize = 14.sp)
+                            prog.desc?.let {
+                                Text(it, color = cw.muted, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 21.sp)
+                            }
+                        } else {
+                            Text("No guide information for this channel.", color = cw.muted, fontSize = 15.sp)
+                        }
+                        Text(
+                            "OK to watch · ≡ Menu to ${if (prefs.isFavourite(channel.id)) "remove from" else "add to"} favourites",
+                            color = cw.muted, fontSize = 13.sp,
+                        )
+                    }
+                }
+            }
+
+            // ----- guide -----
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(groups, key = { it }) { g ->
+                        Chip(g, g == group) { group = g; selChannel = null; selProg = null }
+                    }
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    Text("Today", color = cw.muted, fontSize = 13.sp, modifier = Modifier.width((CHANNEL_COL + 8).dp))
+                    for (i in 0 until WINDOW_MIN / 30) {
+                        Text(clock(ws + i * 30 * 60_000L), color = cw.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    }
+                }
+                if (shown.isEmpty()) {
+                    EmptyNote(
+                        if (group == "Favourites") "No favourites yet" else "Nothing in this group",
+                        "Press ≡ Menu on any channel to add it to your favourites.",
+                    )
+                } else {
+                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                        val gridW = maxWidth - (CHANNEL_COL + 8).dp
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            itemsIndexed(shown, key = { _, c -> c.id }) { i, c ->
+                                GuideRow(
+                                    c, iptv.epg[c.id], ws, we, now,
+                                    focus = if (i == 0) firstFocus else null,
+                                    onSelect = { p -> selChannel = c; selProg = p },
+                                    onPlay = { nav.go(Route.PlayLive(c.id)) },
+                                    onMenu = { prefs.toggleFavourite(c.id) },
+                                )
+                            }
+                        }
+                        val frac = ((now - ws).toFloat() / (we - ws)).coerceIn(0f, 1f)
+                        Box(
+                            Modifier.offset(x = (CHANNEL_COL + 8).dp + gridW * frac).width(2.dp).fillMaxHeight()
+                                .background(cw.accent)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideRow(
+    c: Channel,
+    progs: List<Programme>?,
+    ws: Long,
+    we: Long,
+    now: Long,
+    focus: FocusRequester?,
+    onSelect: (Programme?) -> Unit,
+    onPlay: () -> Unit,
+    onMenu: () -> Unit,
+) {
+    val cw = LocalCw.current
+    val segs = remember(progs, ws) { segments(progs, ws, we) }
+    Row(Modifier.fillMaxWidth().height(56.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.width(CHANNEL_COL.dp).fillMaxHeight()
+                .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+                .tvFocusable(RoundedCornerShape(12.dp), scale = 1.03f, onFocus = { onSelect(null) }, onMenu = onMenu, onClick = onPlay)
+                .background(cw.surface).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(cw.surface2), contentAlignment = Alignment.Center) {
+                if (c.logo != null) AsyncImage(c.logo, null, Modifier.fillMaxSize().padding(3.dp))
+                else Text(c.name.take(1), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("${c.number}", color = cw.muted, fontSize = 11.sp)
+                Text(c.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.width(4.dp))
+        segs.forEach { seg ->
+            when (seg) {
+                is Seg.Gap -> Box(
+                    Modifier.weight(seg.minutes.coerceAtLeast(1f)).fillMaxHeight().clip(RoundedCornerShape(10.dp))
+                        .background(cw.surface.copy(alpha = 0.5f)),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (progs.isNullOrEmpty() && seg.minutes > 60) {
+                        Text("No guide information", color = cw.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                    }
+                }
+                is Seg.Show -> {
+                    val on = seg.p.isOn(now)
+                    Column(
+                        Modifier.weight(seg.minutes.coerceAtLeast(1f)).fillMaxHeight()
+                            .tvFocusable(RoundedCornerShape(10.dp), scale = 1.03f, onFocus = { onSelect(seg.p) }, onMenu = onMenu, onClick = onPlay)
+                            .background(if (on) cw.surface2 else cw.surface)
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(seg.p.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(clock(seg.p.start), color = cw.muted, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}

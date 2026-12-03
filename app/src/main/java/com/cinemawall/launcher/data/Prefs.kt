@@ -1,0 +1,177 @@
+package com.cinemawall.launcher.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.mutableStateOf
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
+
+/**
+ * All saved settings. Every value is backed by Compose state, so screens
+ * update straight away when something changes (for example from the phone
+ * setup page).
+ */
+class Prefs(context: Context) {
+    private val sp: SharedPreferences =
+        context.getSharedPreferences("cinemawall", Context.MODE_PRIVATE)
+
+    var m3uUrl by stringPref("m3u_url", "")
+    var epgUrl by stringPref("epg_url", "")
+    var theme by stringPref("theme", "Ember")
+    var lastChannel by stringPref("last_channel", "")
+    var showLiveOnHome by boolPref("show_live_home", true)
+    var startOnLastChannel by boolPref("start_last_channel", false)
+    var hideNoGuide by boolPref("hide_no_guide", false)
+    var homeOverride by boolPref("home_override", true)
+    var lastRefresh by longPref("last_refresh", 0L)
+
+    private var pinnedRaw by stringPref("pinned", "")
+    private var pinnedSet by boolPref("pinned_set", false)
+    private var hiddenRaw by stringPref("hidden", "")
+    private var favouritesRaw by stringPref("favourites", "")
+    private var resumeRaw by stringPref("resume", "[]")
+    private var lastEpisodeRaw by stringPref("last_episode", "{}")
+
+    // ---------- pinned apps (the dock on Home) ----------
+
+    /** null until the user has changed the dock; Home then picks sensible defaults. */
+    val pinned: List<String>?
+        get() = if (!pinnedSet) null else pinnedRaw.split('\n').filter { it.isNotBlank() }
+
+    fun setPinned(list: List<String>) {
+        pinnedRaw = list.joinToString("\n")
+        pinnedSet = true
+    }
+
+    fun resetPinned() {
+        pinnedRaw = ""
+        pinnedSet = false
+    }
+
+    // ---------- hidden apps ----------
+
+    val hidden: Set<String>
+        get() = hiddenRaw.split('\n').filter { it.isNotBlank() }.toSet()
+
+    fun setHidden(pkg: String, hide: Boolean) {
+        val s = hidden.toMutableSet()
+        if (hide) s.add(pkg) else s.remove(pkg)
+        hiddenRaw = s.joinToString("\n")
+    }
+
+    // ---------- favourite channels ----------
+
+    val favourites: List<String>
+        get() = favouritesRaw.split('\n').filter { it.isNotBlank() }
+
+    fun isFavourite(channelId: String) = favourites.contains(channelId)
+
+    fun toggleFavourite(channelId: String) {
+        val l = favourites.toMutableList()
+        if (!l.remove(channelId)) l.add(channelId)
+        favouritesRaw = l.joinToString("\n")
+    }
+
+    // ---------- continue watching (films and episodes) ----------
+
+    data class Resume(
+        val key: String,
+        val title: String,
+        val subtitle: String,
+        val art: String?,
+        val url: String,
+        val position: Long,
+        val duration: Long,
+        val seriesId: String?,
+        val updated: Long,
+    ) {
+        val progress: Float get() = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    }
+
+    fun resumeList(): List<Resume> {
+        val out = ArrayList<Resume>()
+        try {
+            val arr = JSONArray(resumeRaw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                out.add(
+                    Resume(
+                        key = o.optString("key"),
+                        title = o.optString("title"),
+                        subtitle = o.optString("subtitle"),
+                        art = o.optString("art").ifBlank { null },
+                        url = o.optString("url"),
+                        position = o.optLong("pos"),
+                        duration = o.optLong("dur"),
+                        seriesId = o.optString("series").ifBlank { null },
+                        updated = o.optLong("updated"),
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return out.sortedByDescending { it.updated }
+    }
+
+    fun resumePosition(key: String): Long = resumeList().firstOrNull { it.key == key }?.position ?: 0L
+
+    fun saveResume(r: Resume) {
+        val list = resumeList().filter { it.key != r.key }.toMutableList()
+        // Finished (or barely started) items drop off the row.
+        val finished = r.duration > 0 && r.position > r.duration * 0.95
+        if (!finished && r.position > 30_000) list.add(0, r)
+        val arr = JSONArray()
+        list.take(20).forEach {
+            arr.put(
+                JSONObject()
+                    .put("key", it.key).put("title", it.title).put("subtitle", it.subtitle)
+                    .put("art", it.art ?: "").put("url", it.url).put("pos", it.position)
+                    .put("dur", it.duration).put("series", it.seriesId ?: "").put("updated", it.updated)
+            )
+        }
+        resumeRaw = arr.toString()
+    }
+
+    fun lastEpisode(seriesId: String): String? = try {
+        JSONObject(lastEpisodeRaw).optString(seriesId).ifBlank { null }
+    } catch (_: Exception) {
+        null
+    }
+
+    fun setLastEpisode(seriesId: String, episodeUrl: String) {
+        val o = try { JSONObject(lastEpisodeRaw) } catch (_: Exception) { JSONObject() }
+        o.put(seriesId, episodeUrl)
+        lastEpisodeRaw = o.toString()
+    }
+
+    // ---------- delegates ----------
+
+    private fun stringPref(key: String, def: String) = object : ReadWriteProperty<Any?, String> {
+        private val state = mutableStateOf(sp.getString(key, def) ?: def)
+        override fun getValue(thisRef: Any?, property: KProperty<*>): String = state.value
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: String) {
+            state.value = value
+            sp.edit().putString(key, value).apply()
+        }
+    }
+
+    private fun boolPref(key: String, def: Boolean) = object : ReadWriteProperty<Any?, Boolean> {
+        private val state = mutableStateOf(sp.getBoolean(key, def))
+        override fun getValue(thisRef: Any?, property: KProperty<*>): Boolean = state.value
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: Boolean) {
+            state.value = value
+            sp.edit().putBoolean(key, value).apply()
+        }
+    }
+
+    private fun longPref(key: String, def: Long) = object : ReadWriteProperty<Any?, Long> {
+        private val state = mutableStateOf(sp.getLong(key, def))
+        override fun getValue(thisRef: Any?, property: KProperty<*>): Long = state.value
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: Long) {
+            state.value = value
+            sp.edit().putLong(key, value).apply()
+        }
+    }
+}
