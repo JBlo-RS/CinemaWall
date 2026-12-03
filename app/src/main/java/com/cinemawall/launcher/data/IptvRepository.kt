@@ -21,6 +21,10 @@ data class IptvState(
     val movies: List<Vod> = emptyList(),
     val series: List<Series> = emptyList(),
     val epg: Map<String, List<Programme>> = emptyMap(),
+    /** Groups left after the country / keyword filter, for the group picker. */
+    val allGroups: List<String> = emptyList(),
+    /** Channels in the playlist before any filtering. */
+    val totalChannels: Int = 0,
     val loading: Boolean = false,
     val status: String = "",
     val error: String? = null,
@@ -50,6 +54,23 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
     private val _state = MutableStateFlow(IptvState())
     val state: StateFlow<IptvState> = _state
 
+    /** Everything from the provider, before the viewer's channel filters. */
+    private var raw = IptvState()
+
+    private fun publish(s: IptvState) {
+        raw = s
+        _state.value = ChannelFilter.apply(s, prefs)
+    }
+
+    /** Re-runs the channel filters after a setting changes (no re-download). */
+    fun applyFilters() {
+        scope.launch(Dispatchers.Default) {
+            val cur = _state.value
+            _state.value = ChannelFilter.apply(raw, prefs)
+                .copy(loading = cur.loading, status = cur.status, error = cur.error)
+        }
+    }
+
     private var job: Job? = null
 
     private val http = OkHttpClient.Builder()
@@ -77,17 +98,21 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
 
     private suspend fun load(downloadFirst: Boolean) = withContext<Unit>(Dispatchers.IO) {
         if (!prefs.hasSource) {
+            raw = IptvState()
             _state.value = IptvState(status = "No playlist added yet")
             return@withContext
         }
         _state.value = _state.value.copy(loading = true, error = null, status = "Updating channels…")
         try {
             val parsed = if (prefs.isXtream) loadXtream(downloadFirst) else loadM3u(downloadFirst)
-            _state.value = _state.value.copy(
-                channels = parsed.channels,
-                movies = parsed.movies,
-                series = parsed.series,
-                status = "Updating guide…",
+            publish(
+                _state.value.copy(
+                    channels = parsed.channels,
+                    movies = parsed.movies,
+                    series = parsed.series,
+                    epg = emptyMap(),
+                    status = "Updating guide…",
+                )
             )
 
             val epgUrl = prefs.epgUrl.trim().ifBlank { parsed.headerEpgUrl.orEmpty() }
@@ -104,7 +129,7 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
             }
             if (downloadFirst) prefs.lastRefresh = System.currentTimeMillis()
             val account = if (prefs.isXtream) accountNote?.let { "$it · " }.orEmpty() else ""
-            _state.value = IptvState(
+            publish(IptvState(
                 channels = parsed.channels,
                 movies = parsed.movies,
                 series = parsed.series,
@@ -112,7 +137,7 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
                 loading = false,
                 status = account + "${parsed.channels.size} channels · ${parsed.movies.size} films · " +
                     "${parsed.series.size} series · $guideNote",
-            )
+            ))
         } catch (e: Exception) {
             _state.value = _state.value.copy(
                 loading = false,

@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemawall.launcher.BuildConfig
 import com.cinemawall.launcher.CinemaWallApp
+import com.cinemawall.launcher.data.ChannelFilter
 import com.cinemawall.launcher.data.PhoneSetupServer
 import com.cinemawall.launcher.service.HomeButtonService
 import com.cinemawall.launcher.ui.AutoFocus
@@ -70,7 +71,7 @@ import com.cinemawall.launcher.ui.tvFocusable
 import kotlinx.coroutines.delay
 
 private enum class Section(val label: String) {
-    Live("Live TV & guide"), Home("Home screen"), HomeButton("Home button"), Apps("Apps"), About("About")
+    Live("Live TV & guide"), Groups("Channel groups"), Home("Home screen"), HomeButton("Home button"), Apps("Apps"), About("About")
 }
 
 @Composable
@@ -122,7 +123,8 @@ fun SettingsScreen(nav: Navigator) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 when (section) {
-                    Section.Live -> LiveSettings()
+                    Section.Live -> LiveSettings { section = Section.Groups }
+                    Section.Groups -> GroupSettings()
                     Section.Home -> HomeSettings()
                     Section.HomeButton -> HomeButtonSettings()
                     Section.Apps -> AppsSettings()
@@ -243,7 +245,7 @@ private fun EditableField(label: String, value: String, placeholder: String, sec
 }
 
 @Composable
-private fun LiveSettings() {
+private fun LiveSettings(onOpenGroups: () -> Unit) {
     val app = CinemaWallApp.instance
     val prefs = app.prefs
     val cw = LocalCw.current
@@ -311,6 +313,49 @@ private fun LiveSettings() {
         )
     }
 
+    Spacer(Modifier.height(4.dp))
+    Text("Which channels to show", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    Text(
+        "These apply to Live TV, Home, Search and channel switching. " +
+            "Showing ${iptv.channels.size} of ${iptv.totalChannels} channels.",
+        color = cw.muted, fontSize = 15.sp,
+    )
+    EditableField(
+        "Only channels from (country or keyword, e.g. UK)",
+        prefs.liveKeywords,
+        "Leave blank to show every country",
+    ) {
+        if (it != prefs.liveKeywords) { prefs.liveKeywords = it; app.iptv.applyFilters() }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("When a channel comes in several versions (SD, HD, FHD, HEVC)", color = cw.text2, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(
+                ChannelFilter.ALL to "Show every version",
+                ChannelFilter.BEST to "Best picture only",
+                ChannelFilter.HEVC to "Prefer HEVC",
+            ).forEach { (mode, label) ->
+                Chip(label, prefs.dupMode == mode) {
+                    if (prefs.dupMode != mode) { prefs.dupMode = mode; app.iptv.applyFilters() }
+                }
+            }
+        }
+        Text(
+            "HEVC streams look as good with less data, so they're steadier on Wi-Fi. If a channel has no HEVC version, the best one is used.",
+            color = cw.muted, fontSize = 13.sp,
+        )
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Pill("Choose channel groups") { onOpenGroups() }
+        val hiddenCount = prefs.hiddenGroups.count { it in iptv.allGroups }
+        Text(
+            if (hiddenCount == 0) "All ${iptv.allGroups.size} groups shown"
+            else "${iptv.allGroups.size - hiddenCount} of ${iptv.allGroups.size} groups shown",
+            color = cw.muted, fontSize = 14.sp,
+        )
+    }
+
+    Spacer(Modifier.height(4.dp))
     ToggleRow("Show live channels on Home", prefs.showLiveOnHome) { prefs.showLiveOnHome = it }
     ToggleRow("Start on last channel when the TV turns on", prefs.startOnLastChannel) { prefs.startOnLastChannel = it }
     ToggleRow("Hide channels with no guide", prefs.hideNoGuide) { prefs.hideNoGuide = it }
@@ -318,6 +363,40 @@ private fun LiveSettings() {
         ToggleRow("Play live channels as HLS (try this if channels won't play)", prefs.xtHls) {
             prefs.xtHls = it
             app.iptv.refresh()
+        }
+    }
+}
+
+@Composable
+private fun GroupSettings() {
+    val app = CinemaWallApp.instance
+    val prefs = app.prefs
+    val cw = LocalCw.current
+    val iptv by app.iptv.state.collectAsState()
+    Heading(
+        "Channel groups",
+        if (prefs.liveKeywords.isBlank()) "Switch off any group you never watch."
+        else "Groups matching “${prefs.liveKeywords}”. Switch off any you never watch.",
+    )
+    if (iptv.allGroups.isEmpty()) {
+        Text("No channel groups yet — add your IPTV details under Live TV & guide.", color = cw.muted, fontSize = 15.sp)
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Pill("Show all") {
+                prefs.setHiddenGroups(prefs.hiddenGroups - iptv.allGroups.toSet())
+                app.iptv.applyFilters()
+            }
+            Pill("Hide all") {
+                prefs.setHiddenGroups(prefs.hiddenGroups + iptv.allGroups)
+                app.iptv.applyFilters()
+            }
+        }
+        val hidden = prefs.hiddenGroups
+        iptv.allGroups.forEach { g ->
+            ToggleRow(g, g !in hidden) { show ->
+                prefs.setGroupHidden(g, !show)
+                app.iptv.applyFilters()
+            }
         }
     }
 }

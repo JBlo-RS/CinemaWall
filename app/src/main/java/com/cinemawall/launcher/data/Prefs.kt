@@ -33,6 +33,25 @@ class Prefs(context: Context) {
     var homeOverride by boolPref("home_override", true)
     var lastRefresh by longPref("last_refresh", 0L)
 
+    /** Only show live channels whose group or name contains one of these words (e.g. "UK"). */
+    var liveKeywords by stringPref("live_keywords", "")
+    /** "all", "best" or "hevc" – see ChannelFilter. */
+    var dupMode by stringPref("dup_mode", "all")
+    private var hiddenGroupsRaw by stringPref("hidden_groups", "")
+
+    val hiddenGroups: Set<String>
+        get() = hiddenGroupsRaw.split('\n').filter { it.isNotEmpty() }.toSet()
+
+    fun setGroupHidden(group: String, hide: Boolean) {
+        val s = hiddenGroups.toMutableSet()
+        if (hide) s.add(group) else s.remove(group)
+        hiddenGroupsRaw = s.joinToString("\n")
+    }
+
+    fun setHiddenGroups(groups: Collection<String>) {
+        hiddenGroupsRaw = groups.joinToString("\n")
+    }
+
     private var pinnedRaw by stringPref("pinned", "")
     private var pinnedSet by boolPref("pinned_set", false)
     private var hiddenRaw by stringPref("hidden", "")

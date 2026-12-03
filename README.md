@@ -51,7 +51,9 @@ In Cinema Wall, go to **Settings › Live TV & guide**. The screen shows an addr
 - **or an M3U playlist link**: your provider's M3U link
 - **TV guide address** (optional): an XMLTV link. Leave it blank to use your provider's own guide.
 
-Channels, films and series are sorted into your provider's categories automatically. The playlist refreshes every 12 hours, or straight away with *Refresh now*.
+Channels, films and series are sorted into your provider's categories automatically.
+
+To trim the channel list, use **Settings › Live TV & guide › Which channels to show**. Type a country such as `UK` to keep only those channels, choose **Prefer HEVC** to show one version of each channel, and switch off individual groups under **Channel groups**. The playlist refreshes every 12 hours, or straight away with *Refresh now*.
 
 ## 4. Make the Home button open Cinema Wall
 
