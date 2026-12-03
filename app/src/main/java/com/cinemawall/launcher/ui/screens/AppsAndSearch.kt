@@ -46,6 +46,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemawall.launcher.CinemaWallApp
+import com.cinemawall.launcher.ui.RowPad
+import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.data.AppEntry
 import com.cinemawall.launcher.ui.AppTile
 import com.cinemawall.launcher.ui.AutoFocus
@@ -101,8 +103,8 @@ fun AppsScreen(nav: Navigator) {
                 columns = GridCells.Fixed(7),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
-                contentPadding = PaddingValues(6.dp),
-                modifier = Modifier.weight(1f),
+                contentPadding = RowPad,
+                modifier = Modifier.weight(1f).bleed(),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -115,7 +117,7 @@ fun AppsScreen(nav: Navigator) {
                     if (dock.isEmpty()) {
                         Text("Nothing pinned yet.", color = cw.muted, fontSize = 15.sp)
                     } else {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             itemsIndexed(dock, key = { _, a -> "dock-" + a.packageName }) { i, a ->
                                 LabelledApp(
                                     a, if (i == 0) Modifier.focusRequester(first) else Modifier,
@@ -304,7 +306,7 @@ fun SearchScreen(nav: Navigator) {
                 if (chans.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SectionTitle("On live TV")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(6.dp)) {
+                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             itemsIndexed(chans, key = { _, c -> c.id }) { _, c ->
                                 ChannelCard(c, iptv.nowOn(c, now), now, prefs.isFavourite(c.id), width = 200.dp) {
                                     nav.go(Route.PlayLive(c.id))
@@ -316,7 +318,7 @@ fun SearchScreen(nav: Navigator) {
                 if (films.isNotEmpty() || shows.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SectionTitle("Films & series")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(6.dp)) {
+                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             itemsIndexed(shows, key = { _, s -> s.id }) { _, s ->
                                 PosterCard(s.title, s.poster, "Series", width = 112.dp) { nav.go(Route.SeriesDetail(s.id)) }
                             }
@@ -331,7 +333,7 @@ fun SearchScreen(nav: Navigator) {
                 if (appHits.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SectionTitle("Apps")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(6.dp)) {
+                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             itemsIndexed(appHits, key = { _, a -> a.packageName }) { _, a ->
                                 LabelledApp(a, Modifier, onMenu = {}) { app.apps.launch(a) }
                             }

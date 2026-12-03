@@ -55,6 +55,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -109,6 +111,24 @@ fun Modifier.tvFocusable(
             onLongClick = onMenu,
             onClick = onClick,
         )
+}
+
+/**
+ * Room around a row's items so a focused tile can grow and show its full
+ * ring without being cut off at the row's edge.
+ */
+val RowPad = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+
+/**
+ * Lets a row draw [RowPad] beyond its own edges, so its tiles still line up
+ * with the headings above them.
+ */
+fun Modifier.bleed(): Modifier = this.layout { measurable, constraints ->
+    val extra = 28.dp.roundToPx()
+    val wide = if (constraints.hasBoundedWidth) constraints.maxWidth + extra else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = wide))
+    val w = (placeable.width - extra).coerceAtLeast(0)
+    layout(w, placeable.height) { placeable.place(-extra / 2, 0) }
 }
 
 /** Puts the remote's focus on this item when a screen opens. */

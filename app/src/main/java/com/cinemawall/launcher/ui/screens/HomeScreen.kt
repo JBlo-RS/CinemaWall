@@ -37,6 +37,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemawall.launcher.CinemaWallApp
+import com.cinemawall.launcher.ui.RowPad
+import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.data.AppEntry
 import com.cinemawall.launcher.ui.AppTile
 import com.cinemawall.launcher.ui.AutoFocus
@@ -178,7 +180,7 @@ fun HomeScreen(nav: Navigator) {
                     val rowFocus = takeFocus()
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectionTitle(if (favs.isNotEmpty()) "On now · Favourite channels" else "On now")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                             itemsIndexed(liveRow, key = { _, c -> c.id }) { i, c ->
                                 ChannelCard(
                                     c, iptv.nowOn(c, now), now, prefs.isFavourite(c.id),
@@ -194,7 +196,7 @@ fun HomeScreen(nav: Navigator) {
                 val appsFocus = takeFocus()
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SectionTitle("Your apps")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         itemsIndexed(dock, key = { _, a -> a.packageName }) { i, a ->
                             AppTile(
                                 a, 150.dp,
@@ -218,7 +220,7 @@ fun HomeScreen(nav: Navigator) {
                 if (resume.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectionTitle("Continue watching")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                             itemsIndexed(resume, key = { _, r -> r.key }) { _, r ->
                                 WideCard(r.title, r.subtitle, r.art, r.progress) {
                                     nav.go(Route.PlayVod(r.key, r.title, r.subtitle, r.url, r.art, r.seriesId))
@@ -231,7 +233,7 @@ fun HomeScreen(nav: Navigator) {
                 if (recentFilms.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectionTitle("Recently added films")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                             itemsIndexed(recentFilms, key = { _, m -> m.id }) { _, m ->
                                 PosterCard(m.title, m.poster, m.year) {
                                     nav.go(Route.PlayVod(m.id, m.title, m.year ?: "Film", m.url, m.poster))

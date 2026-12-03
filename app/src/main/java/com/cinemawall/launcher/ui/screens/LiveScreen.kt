@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.cinemawall.launcher.CinemaWallApp
+import com.cinemawall.launcher.ui.RowPad
+import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.data.Channel
 import com.cinemawall.launcher.data.Programme
 import com.cinemawall.launcher.ui.Artwork
@@ -157,7 +159,7 @@ fun LiveScreen(nav: Navigator) {
 
             // ----- guide -----
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(groups, key = { it }) { g ->
                         Chip(g, g == group) { group = g; selChannel = null; selProg = null }
                     }
@@ -176,7 +178,7 @@ fun LiveScreen(nav: Navigator) {
                 } else {
                     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                         val gridW = maxWidth - (CHANNEL_COL + 8).dp
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyColumn(Modifier.bleed(), contentPadding = RowPad, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             itemsIndexed(shown, key = { _, c -> c.id }) { i, c ->
                                 GuideRow(
                                     c, iptv.epg[c.id], ws, we, now,

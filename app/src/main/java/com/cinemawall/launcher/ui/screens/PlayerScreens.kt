@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -60,6 +61,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.cinemawall.launcher.CinemaWallApp
+import com.cinemawall.launcher.ui.RowPad
+import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.data.IptvRepository
 import com.cinemawall.launcher.data.Prefs
 import com.cinemawall.launcher.ui.AutoFocus
@@ -344,7 +347,7 @@ private fun ChannelListOverlay(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("Channels", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(6.dp))
-        LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(state = state, contentPadding = PaddingValues(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(list, key = { _, c -> c.id }) { i, c ->
                 val current = i == currentIndex
                 Row(

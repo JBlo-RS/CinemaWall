@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.cinemawall.launcher.CinemaWallApp
+import com.cinemawall.launcher.ui.RowPad
+import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.data.Episode
 import com.cinemawall.launcher.data.Series
 import com.cinemawall.launcher.ui.AutoFocus
@@ -130,7 +132,7 @@ fun MoviesScreen(nav: Navigator) {
                 Text("Films", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text("  · ${shown.size}", color = cw.muted, fontSize = 16.sp)
                 Spacer(Modifier.width(24.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(groups, key = { it }) { g -> Chip(g, g == group) { group = g; focusedIdx = 0 } }
                 }
             }
@@ -139,8 +141,8 @@ fun MoviesScreen(nav: Navigator) {
                 columns = GridCells.Fixed(8),
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
-                contentPadding = PaddingValues(6.dp),
-                modifier = Modifier.weight(1f),
+                contentPadding = RowPad,
+                modifier = Modifier.weight(1f).bleed(),
             ) {
                 itemsIndexed(shown, key = { _, m -> m.id }) { i, m ->
                     PosterCard(
@@ -189,7 +191,7 @@ fun SeriesScreen(nav: Navigator) {
                 Text("Series", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text("  · ${shown.size}", color = cw.muted, fontSize = 16.sp)
                 Spacer(Modifier.width(24.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(groups, key = { it }) { g -> Chip(g, g == group) { group = g; focusedIdx = 0 } }
                 }
             }
@@ -198,8 +200,8 @@ fun SeriesScreen(nav: Navigator) {
                 columns = GridCells.Fixed(8),
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
-                contentPadding = PaddingValues(6.dp),
-                modifier = Modifier.weight(1f),
+                contentPadding = RowPad,
+                modifier = Modifier.weight(1f).bleed(),
             ) {
                 itemsIndexed(shown, key = { _, s -> s.id }) { i, s ->
                     PosterCard(
@@ -293,11 +295,11 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
                 }
             }
             Spacer(Modifier.height(22.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(series.seasons, key = { it }) { s -> Chip("Season $s", s == season) { season = s } }
             }
             Spacer(Modifier.height(16.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 itemsIndexed(episodes) { _, e ->
                     val p = progress["e:${e.url}"]
                     WideCard(
