@@ -47,10 +47,11 @@ Each push to `main` rebuilds that same link. New builds install over the old one
 
 In Cinema Wall, go to **Settings › Live TV & guide**. The screen shows an address like `http://192.168.1.20:8765`. Open it on your phone (on the same Wi-Fi) and paste:
 
-- **Playlist address**: your provider's M3U link (for Xtream providers, the `get.php?…&type=m3u_plus` link)
-- **TV guide address**: an XMLTV link. Leave it blank if your playlist already includes one.
+- **Xtream Codes login**: the server address, username and password your provider sent you. Films and series come from the provider's library, and episodes load when you open a show. If live channels won't play, turn on *Play live channels as HLS*.
+- **or an M3U playlist link**: your provider's M3U link
+- **TV guide address** (optional): an XMLTV link. Leave it blank to use your provider's own guide.
 
-Channels, films and series are sorted automatically. The playlist refreshes every 12 hours, or straight away with *Refresh now*.
+Channels, films and series are sorted into your provider's categories automatically. The playlist refreshes every 12 hours, or straight away with *Refresh now*.
 
 ## 4. Make the Home button open Cinema Wall
 

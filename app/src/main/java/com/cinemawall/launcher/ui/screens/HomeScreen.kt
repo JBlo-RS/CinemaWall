@@ -155,11 +155,11 @@ fun HomeScreen(nav: Navigator) {
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        if (prefs.m3uUrl.isBlank()) "Add your IPTV playlist in Settings to bring live TV, films and series in here. Your apps are just below."
+                        if (!prefs.hasSource) "Add your IPTV playlist in Settings to bring live TV, films and series in here. Your apps are just below."
                         else iptv.error ?: iptv.status,
                         color = cw.text2, fontSize = 16.sp, maxLines = 2,
                     )
-                    if (prefs.m3uUrl.isBlank()) {
+                    if (!prefs.hasSource) {
                         Row(Modifier.padding(top = 6.dp)) {
                             Pill("Add playlist", primary = true) { nav.go(Route.Settings) }
                         }

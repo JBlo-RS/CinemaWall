@@ -1,0 +1,199 @@
+package com.cinemawall.launcher.data
+
+import android.net.Uri
+import android.util.JsonReader
+import android.util.JsonToken
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Talks to an Xtream Codes provider (server address + username + password).
+ * Big lists are read as a stream so tens of thousands of films don't run the
+ * Firestick out of memory.
+ */
+class Xtream(server: String, private val user: String, private val pass: String, private val hls: Boolean) {
+
+    val base: String = normalise(server)
+
+    private val auth get() = "username=${Uri.encode(user)}&password=${Uri.encode(pass)}"
+    private val pathAuth get() = "${Uri.encode(user)}/${Uri.encode(pass)}"
+
+    fun api(action: String? = null, extra: String = ""): String =
+        "$base/player_api.php?$auth" + (if (action != null) "&action=$action" else "") + extra
+
+    val epgUrl: String get() = "$base/xmltv.php?$auth"
+
+    fun liveUrl(id: String) = "$base/live/$pathAuth/$id.${if (hls) "m3u8" else "ts"}"
+    fun movieUrl(id: String, ext: String?) = "$base/movie/$pathAuth/$id.${ext?.ifBlank { null } ?: "mp4"}"
+    fun episodeUrl(id: String, ext: String?) = "$base/series/$pathAuth/$id.${ext?.ifBlank { null } ?: "mp4"}"
+
+    // ---------- account ----------
+
+    data class Account(val ok: Boolean, val message: String)
+
+    fun parseAccount(json: String): Account {
+        return try {
+            val info = JSONObject(json).optJSONObject("user_info") ?: return Account(false, "The server didn't send account details")
+            if (info.optString("auth") != "1" && info.optInt("auth", 0) != 1) {
+                return Account(false, "Username or password not accepted")
+            }
+            val status = info.optString("status").ifBlank { "Active" }
+            if (!status.equals("Active", ignoreCase = true)) return Account(false, "Account status: $status")
+            val exp = info.optString("exp_date").toLongOrNull()
+            val until = if (exp != null && exp > 0) {
+                " until " + SimpleDateFormat("d MMM yyyy", Locale.UK).format(Date(exp * 1000))
+            } else ""
+            val conns = info.optString("max_connections").ifBlank { null }?.let { " · $it connection(s)" } ?: ""
+            Account(true, "Account active$until$conns")
+        } catch (_: Exception) {
+            Account(false, "That doesn't look like an Xtream Codes server")
+        }
+    }
+
+    // ---------- lists ----------
+
+    fun parseCategories(input: InputStream): Map<String, String> {
+        val out = HashMap<String, String>()
+        forEachObject(input) { o ->
+            val id = o["category_id"] ?: return@forEachObject
+            out[id] = o["category_name"].orEmpty()
+        }
+        return out
+    }
+
+    fun parseLive(input: InputStream, cats: Map<String, String>): List<Channel> {
+        val out = ArrayList<Channel>()
+        forEachObject(input) { o ->
+            val id = o["stream_id"] ?: return@forEachObject
+            val name = o["name"]?.trim().orEmpty().ifBlank { "Channel $id" }
+            out.add(
+                Channel(
+                    id = "x:$id",
+                    name = name,
+                    number = o["num"]?.toDoubleOrNull()?.toInt() ?: (out.size + 1),
+                    logo = o["stream_icon"]?.ifBlank { null },
+                    group = o["category_id"]?.let { cats[it] }.orEmpty(),
+                    url = liveUrl(id),
+                    tvgId = o["epg_channel_id"]?.ifBlank { null },
+                    tvgName = name,
+                )
+            )
+        }
+        return out
+    }
+
+    fun parseVod(input: InputStream, cats: Map<String, String>): List<Vod> {
+        val out = ArrayList<Vod>()
+        forEachObject(input) { o ->
+            val id = o["stream_id"] ?: return@forEachObject
+            val name = o["name"]?.trim().orEmpty().ifBlank { "Film $id" }
+            val year = o["year"]?.ifBlank { null }
+                ?: Regex("""\((\d{4})\)""").find(name)?.groupValues?.get(1)
+            out.add(
+                Vod(
+                    id = "xm:$id",
+                    title = name,
+                    poster = o["stream_icon"]?.ifBlank { null },
+                    group = o["category_id"]?.let { cats[it] }.orEmpty(),
+                    url = movieUrl(id, o["container_extension"]),
+                    year = year,
+                    added = o["added"]?.toLongOrNull()?.let { (it / 60).toInt() } ?: out.size,
+                )
+            )
+        }
+        return out
+    }
+
+    fun parseSeries(input: InputStream, cats: Map<String, String>): List<Series> {
+        val out = ArrayList<Series>()
+        forEachObject(input) { o ->
+            val id = o["series_id"] ?: return@forEachObject
+            out.add(
+                Series(
+                    id = "xs:$id",
+                    title = o["name"]?.trim().orEmpty().ifBlank { "Series $id" },
+                    poster = o["cover"]?.ifBlank { null },
+                    group = o["category_id"]?.let { cats[it] }.orEmpty(),
+                    episodes = emptyList(), // fetched when the series is opened
+                    added = o["last_modified"]?.toLongOrNull()?.let { (it / 60).toInt() } ?: out.size,
+                )
+            )
+        }
+        return out
+    }
+
+    /** Episodes for one series (from `get_series_info`). */
+    fun parseEpisodes(json: String): List<Episode> {
+        val out = ArrayList<Episode>()
+        val root = JSONObject(json)
+        val eps = root.opt("episodes")
+        fun addArray(arr: JSONArray, seasonKey: Int?) {
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                val id = e.optString("id")
+                if (id.isBlank()) continue
+                val season = e.optString("season").toIntOrNull() ?: seasonKey ?: 1
+                val num = e.optString("episode_num").toIntOrNull() ?: (i + 1)
+                val still = e.optJSONObject("info")?.optString("movie_image")?.ifBlank { null }
+                out.add(
+                    Episode(
+                        title = e.optString("title").ifBlank { "Episode $num" },
+                        season = season,
+                        episode = num,
+                        url = episodeUrl(id, e.optString("container_extension")),
+                        still = still,
+                    )
+                )
+            }
+        }
+        when (eps) {
+            is JSONObject -> eps.keys().forEach { k -> eps.optJSONArray(k)?.let { addArray(it, k.toIntOrNull()) } }
+            is JSONArray -> for (i in 0 until eps.length()) eps.optJSONArray(i)?.let { addArray(it, i + 1) }
+        }
+        return out.sortedWith(compareBy({ it.season }, { it.episode }))
+    }
+
+    companion object {
+        fun normalise(server: String): String {
+            var s = server.trim()
+            if (s.isEmpty()) return s
+            if (!s.contains("://")) s = "http://$s"
+            s = s.substringBefore("/player_api.php").substringBefore("/get.php").substringBefore("/xmltv.php")
+            return s.trimEnd('/')
+        }
+
+        /**
+         * Reads a JSON array of objects one at a time, handing each over as
+         * simple key → text values (nested values are skipped). Anything that
+         * isn't an array, such as an error object, gives no items.
+         */
+        fun forEachObject(input: InputStream, block: (Map<String, String?>) -> Unit) {
+            val r = JsonReader(InputStreamReader(input, Charsets.UTF_8))
+            r.isLenient = true
+            if (r.peek() != JsonToken.BEGIN_ARRAY) return
+            r.beginArray()
+            while (r.hasNext()) {
+                if (r.peek() != JsonToken.BEGIN_OBJECT) { r.skipValue(); continue }
+                val m = HashMap<String, String?>()
+                r.beginObject()
+                while (r.hasNext()) {
+                    val key = r.nextName()
+                    m[key] = when (r.peek()) {
+                        JsonToken.STRING, JsonToken.NUMBER -> r.nextString()
+                        JsonToken.BOOLEAN -> r.nextBoolean().toString()
+                        JsonToken.NULL -> { r.nextNull(); null }
+                        else -> { r.skipValue(); null }
+                    }
+                }
+                r.endObject()
+                block(m)
+            }
+            r.endArray()
+        }
+    }
+}

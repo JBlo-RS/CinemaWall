@@ -17,7 +17,13 @@ class Prefs(context: Context) {
     private val sp: SharedPreferences =
         context.getSharedPreferences("cinemawall", Context.MODE_PRIVATE)
 
+    /** "m3u" for a playlist link, "xtream" for a server + username + password. */
+    var sourceType by stringPref("source_type", "m3u")
     var m3uUrl by stringPref("m3u_url", "")
+    var xtServer by stringPref("xt_server", "")
+    var xtUser by stringPref("xt_user", "")
+    var xtPass by stringPref("xt_pass", "")
+    var xtHls by boolPref("xt_hls", false)
     var epgUrl by stringPref("epg_url", "")
     var theme by stringPref("theme", "Ember")
     var lastChannel by stringPref("last_channel", "")
@@ -33,6 +39,12 @@ class Prefs(context: Context) {
     private var favouritesRaw by stringPref("favourites", "")
     private var resumeRaw by stringPref("resume", "[]")
     private var lastEpisodeRaw by stringPref("last_episode", "{}")
+
+    val isXtream: Boolean get() = sourceType == "xtream"
+
+    val hasSource: Boolean
+        get() = if (isXtream) xtServer.isNotBlank() && xtUser.isNotBlank() && xtPass.isNotBlank()
+        else m3uUrl.isNotBlank()
 
     // ---------- pinned apps (the dock on Home) ----------
 

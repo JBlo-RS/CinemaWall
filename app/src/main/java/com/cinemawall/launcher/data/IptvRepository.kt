@@ -70,20 +70,19 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
     }
 
     fun refresh() {
+        episodeCache.clear()
         job?.cancel()
         job = scope.launch { load(downloadFirst = true) }
     }
 
     private suspend fun load(downloadFirst: Boolean) = withContext<Unit>(Dispatchers.IO) {
-        val m3u = prefs.m3uUrl.trim()
-        if (m3u.isEmpty()) {
+        if (!prefs.hasSource) {
             _state.value = IptvState(status = "No playlist added yet")
             return@withContext
         }
         _state.value = _state.value.copy(loading = true, error = null, status = "Updating channels…")
         try {
-            if (downloadFirst || !playlistFile.exists()) download(m3u, playlistFile)
-            val parsed = open(playlistFile).use { M3uParser.parse(it) }
+            val parsed = if (prefs.isXtream) loadXtream(downloadFirst) else loadM3u(downloadFirst)
             _state.value = _state.value.copy(
                 channels = parsed.channels,
                 movies = parsed.movies,
@@ -104,20 +103,75 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
                 }
             }
             if (downloadFirst) prefs.lastRefresh = System.currentTimeMillis()
+            val account = if (prefs.isXtream) accountNote?.let { "$it · " }.orEmpty() else ""
             _state.value = IptvState(
                 channels = parsed.channels,
                 movies = parsed.movies,
                 series = parsed.series,
                 epg = epg,
                 loading = false,
-                status = "${parsed.channels.size} channels · ${parsed.movies.size} films · " +
+                status = account + "${parsed.channels.size} channels · ${parsed.movies.size} films · " +
                     "${parsed.series.size} series · $guideNote",
             )
         } catch (e: Exception) {
             _state.value = _state.value.copy(
                 loading = false,
-                error = "Couldn't load the playlist: ${e.message ?: e.javaClass.simpleName}",
+                error = "Couldn't load your channels: ${e.message ?: e.javaClass.simpleName}",
             )
+        }
+    }
+
+    private fun loadM3u(downloadFirst: Boolean): M3uParser.Result {
+        if (downloadFirst || !playlistFile.exists()) download(prefs.m3uUrl.trim(), playlistFile)
+        return open(playlistFile).use { M3uParser.parse(it) }
+    }
+
+    private var accountNote: String? = null
+
+    private fun xtream() = Xtream(prefs.xtServer, prefs.xtUser.trim(), prefs.xtPass, prefs.xtHls)
+
+    private fun loadXtream(downloadFirst: Boolean): M3uParser.Result {
+        val x = xtream()
+        val names = listOf(
+            "get_live_categories", "get_live_streams",
+            "get_vod_categories", "get_vod_streams",
+            "get_series_categories", "get_series",
+        )
+        val files = names.associateWith { File(dir, "xt_$it.json") }
+        if (downloadFirst || files.values.any { !it.exists() }) {
+            val account = x.parseAccount(fetchString(x.api()))
+            if (!account.ok) throw IllegalStateException(account.message)
+            accountNote = account.message
+            names.forEachIndexed { i, action ->
+                _state.value = _state.value.copy(status = "Downloading from your provider (${i + 1}/${names.size})…")
+                download(x.api(action), files.getValue(action))
+            }
+        }
+        fun cats(action: String) = open(files.getValue(action)).use { x.parseCategories(it) }
+        val channels = open(files.getValue("get_live_streams")).use { x.parseLive(it, cats("get_live_categories")) }
+            .sortedBy { it.number }
+        val movies = open(files.getValue("get_vod_streams")).use { x.parseVod(it, cats("get_vod_categories")) }
+        val series = open(files.getValue("get_series")).use { x.parseSeries(it, cats("get_series_categories")) }
+        return M3uParser.Result(channels, movies, series, x.epgUrl)
+    }
+
+    private val episodeCache = HashMap<String, List<Episode>>()
+
+    /** Episodes for a series; Xtream providers send these only when a series is opened. */
+    suspend fun episodes(series: Series): List<Episode> = withContext(Dispatchers.IO) {
+        if (series.episodes.isNotEmpty() || !series.id.startsWith("xs:")) return@withContext series.episodes
+        episodeCache[series.id]?.let { return@withContext it }
+        val x = xtream()
+        val list = x.parseEpisodes(fetchString(x.api("get_series_info", "&series_id=" + series.id.removePrefix("xs:"))))
+        episodeCache[series.id] = list
+        list
+    }
+
+    private fun fetchString(url: String): String {
+        val req = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("server replied ${resp.code}")
+            return resp.body?.string() ?: ""
         }
     }
 

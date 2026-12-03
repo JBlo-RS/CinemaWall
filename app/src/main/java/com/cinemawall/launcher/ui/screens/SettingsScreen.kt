@@ -57,6 +57,7 @@ import com.cinemawall.launcher.CinemaWallApp
 import com.cinemawall.launcher.data.PhoneSetupServer
 import com.cinemawall.launcher.service.HomeButtonService
 import com.cinemawall.launcher.ui.AutoFocus
+import com.cinemawall.launcher.ui.Chip
 import com.cinemawall.launcher.ui.DisplayFont
 import com.cinemawall.launcher.ui.LocalCw
 import com.cinemawall.launcher.ui.Navigator
@@ -174,7 +175,7 @@ fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
 
 /** Shows a value; press OK to edit it with the on-screen keyboard. */
 @Composable
-private fun EditableField(label: String, value: String, placeholder: String, onSave: (String) -> Unit) {
+private fun EditableField(label: String, value: String, placeholder: String, secret: Boolean = false, onSave: (String) -> Unit) {
     val cw = LocalCw.current
     var editing by remember { mutableStateOf(false) }
     var hadFocus by remember { mutableStateOf(false) }
@@ -206,7 +207,10 @@ private fun EditableField(label: String, value: String, placeholder: String, onS
                 singleLine = true,
                 textStyle = TextStyle(color = Color.White, fontSize = 16.sp, fontFamily = FontFamily.Monospace),
                 cursorBrush = SolidColor(cw.accent),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (secret) KeyboardType.Password else KeyboardType.Uri,
+                    imeAction = ImeAction.Done,
+                ),
                 keyboardActions = KeyboardActions(onDone = { finish() }),
                 modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus)
                     .onFocusChanged {
@@ -228,7 +232,8 @@ private fun EditableField(label: String, value: String, placeholder: String, onS
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
-                    value.ifBlank { placeholder }, color = if (value.isBlank()) cw.muted else Color.White,
+                    if (value.isBlank()) placeholder else if (secret) "•".repeat(value.length.coerceAtMost(16)) else value,
+                    color = if (value.isBlank()) cw.muted else Color.White,
                     fontSize = 15.sp, fontFamily = if (value.isBlank()) FontFamily.Default else FontFamily.Monospace,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -249,21 +254,50 @@ private fun LiveSettings() {
         onDispose { server.stop() }
     }
 
-    Heading("Live TV & guide", "Your playlist and TV guide fill the Home screen, Live TV, Movies and Series.")
+    Heading("Live TV & guide", "Your IPTV service fills the Home screen, Live TV, Movies and Series.")
 
     Card {
         Text("Easiest: set it up from your phone", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            server.address?.let { "On a phone on the same Wi-Fi, open  $it  and paste your addresses there." }
+            server.address?.let { "On a phone on the same Wi-Fi, open  $it  and paste your login or playlist link there." }
                 ?: "Connect the stick to Wi-Fi to set this up from your phone.",
             color = cw.text2, fontSize = 15.sp,
         )
     }
 
-    EditableField("Playlist address (M3U)", prefs.m3uUrl, "Press OK to type it in") {
-        if (it != prefs.m3uUrl) { prefs.m3uUrl = it; app.iptv.refresh() }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("How your provider gave you access", color = cw.text2, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Chip("Xtream Codes login", prefs.isXtream) {
+                if (!prefs.isXtream) { prefs.sourceType = "xtream"; if (prefs.hasSource) app.iptv.refresh() }
+            }
+            Chip("M3U playlist link", !prefs.isXtream) {
+                if (prefs.isXtream) { prefs.sourceType = "m3u"; if (prefs.hasSource) app.iptv.refresh() }
+            }
+        }
     }
-    EditableField("TV guide address (XMLTV) — optional", prefs.epgUrl, "Leave blank to use the one in your playlist") {
+
+    if (prefs.isXtream) {
+        fun saved() { if (prefs.hasSource) app.iptv.refresh() }
+        EditableField("Server address", prefs.xtServer, "e.g. http://example.com:8080") {
+            if (it != prefs.xtServer) { prefs.xtServer = it; saved() }
+        }
+        EditableField("Username", prefs.xtUser, "Press OK to type it in") {
+            if (it != prefs.xtUser) { prefs.xtUser = it; saved() }
+        }
+        EditableField("Password", prefs.xtPass, "Press OK to type it in", secret = true) {
+            if (it != prefs.xtPass) { prefs.xtPass = it; saved() }
+        }
+    } else {
+        EditableField("Playlist address (M3U)", prefs.m3uUrl, "Press OK to type it in") {
+            if (it != prefs.m3uUrl) { prefs.m3uUrl = it; app.iptv.refresh() }
+        }
+    }
+    EditableField(
+        "TV guide address (XMLTV) — optional",
+        prefs.epgUrl,
+        if (prefs.isXtream) "Leave blank to use your provider's guide" else "Leave blank to use the one in your playlist",
+    ) {
         if (it != prefs.epgUrl) { prefs.epgUrl = it; app.iptv.refresh() }
     }
 
@@ -280,6 +314,12 @@ private fun LiveSettings() {
     ToggleRow("Show live channels on Home", prefs.showLiveOnHome) { prefs.showLiveOnHome = it }
     ToggleRow("Start on last channel when the TV turns on", prefs.startOnLastChannel) { prefs.startOnLastChannel = it }
     ToggleRow("Hide channels with no guide", prefs.hideNoGuide) { prefs.hideNoGuide = it }
+    if (prefs.isXtream) {
+        ToggleRow("Play live channels as HLS (try this if channels won't play)", prefs.xtHls) {
+            prefs.xtHls = it
+            app.iptv.refresh()
+        }
+    }
 }
 
 @Composable

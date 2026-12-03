@@ -30,6 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -183,7 +184,10 @@ fun SeriesScreen(nav: Navigator) {
             FeatureBanner(
                 eyebrow = featured?.group?.ifBlank { null } ?: "Series",
                 title = featured?.title ?: "",
-                meta = featured?.let { "${it.seasons.size} season${if (it.seasons.size == 1) "" else "s"} · ${it.episodes.size} episodes · OK for episodes" } ?: "",
+                meta = featured?.let {
+                    if (it.episodes.isEmpty()) "OK for episodes"
+                    else "${it.seasons.size} season${if (it.seasons.size == 1) "" else "s"} · ${it.episodes.size} episodes · OK for episodes"
+                } ?: "",
                 poster = featured?.poster,
             )
             Spacer(Modifier.height(20.dp))
@@ -205,7 +209,7 @@ fun SeriesScreen(nav: Navigator) {
             ) {
                 itemsIndexed(shown, key = { _, s -> s.id }) { i, s ->
                     PosterCard(
-                        s.title, s.poster, "${s.episodes.size} eps",
+                        s.title, s.poster, if (s.episodes.isEmpty()) null else "${s.episodes.size} eps",
                         modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
                         width = 126.dp,
                         onFocus = { focusedIdx = i },
@@ -241,13 +245,19 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
         return
     }
 
+    val loaded by produceState<List<Episode>?>(series.episodes.ifEmpty { null }, series.id) {
+        value = try { app.iptv.episodes(series) } catch (_: Exception) { emptyList() }
+    }
+    val allEpisodes = loaded ?: emptyList()
+    val seasons = allEpisodes.map { it.season }.distinct().sorted()
     val lastUrl = prefs.lastEpisode(series.id)
-    val resumeTarget = series.episodes.firstOrNull { it.url == lastUrl } ?: series.episodes.firstOrNull()
-    var season by remember { mutableIntStateOf(resumeTarget?.season ?: series.seasons.firstOrNull() ?: 1) }
-    val episodes = series.episodes.filter { it.season == season }
+    val resumeTarget = allEpisodes.firstOrNull { it.url == lastUrl } ?: allEpisodes.firstOrNull()
+    var seasonPick by remember { mutableStateOf<Int?>(null) }
+    val season = seasonPick ?: resumeTarget?.season ?: seasons.firstOrNull() ?: 1
+    val episodes = allEpisodes.filter { it.season == season }
     val progress = prefs.resumeList().associateBy { it.key }
     val playFocus = remember { FocusRequester() }
-    AutoFocus(playFocus)
+    AutoFocus(playFocus, resumeTarget != null)
 
     Box(Modifier.fillMaxSize()) {
         SceneArt(series.title, Modifier.fillMaxSize())
@@ -282,7 +292,11 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
                     fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${series.seasons.size} season${if (series.seasons.size == 1) "" else "s"} · ${series.episodes.size} episodes",
+                    when {
+                        loaded == null -> "Loading episodes…"
+                        allEpisodes.isEmpty() -> "No episodes available"
+                        else -> "${seasons.size} season${if (seasons.size == 1) "" else "s"} · ${allEpisodes.size} episodes"
+                    },
                     color = cw.text2, fontSize = 15.sp,
                 )
                 if (resumeTarget != null) {
@@ -296,7 +310,7 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
             }
             Spacer(Modifier.height(22.dp))
             LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(series.seasons, key = { it }) { s -> Chip("Season $s", s == season) { season = s } }
+                items(seasons, key = { it }) { s -> Chip("Season $s", s == season) { seasonPick = s } }
             }
             Spacer(Modifier.height(16.dp))
             LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
