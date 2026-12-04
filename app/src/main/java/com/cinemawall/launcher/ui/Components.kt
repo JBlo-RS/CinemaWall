@@ -42,6 +42,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -443,3 +446,29 @@ fun EmptyNote(title: String, body: String, modifier: Modifier = Modifier) {
         Text(body, color = cw.muted, fontSize = 15.sp)
     }
 }
+
+// ---------------------------------------------------------------------------
+// Row focus memory
+// ---------------------------------------------------------------------------
+// Keeps focus on the tile you last used, so coming back to a row (e.g. from
+// the guide above) returns to that tile instead of the nearest one. Written
+// without the newer Modifier.focusRestorer(), which isn't in Compose 1.7.
+class RowFocus {
+    var last = 0
+    private val reqs = HashMap<Int, FocusRequester>()
+    fun requester(index: Int): FocusRequester = reqs.getOrPut(index) { FocusRequester() }
+    fun entry(): FocusRequester = reqs[last] ?: reqs.values.firstOrNull() ?: FocusRequester.Default
+}
+
+@Composable
+fun rememberRowFocus(): RowFocus = remember { RowFocus() }
+
+/** Put on a LazyRow: when focus enters the row, it goes to the last-used tile. */
+@OptIn(ExperimentalComposeUiApi::class)
+fun Modifier.rowFocusGroup(rf: RowFocus): Modifier =
+    this.focusGroup().focusProperties { enter = { rf.entry() } }
+
+/** Put on each tile in the row (with its index). */
+fun Modifier.rowFocusItem(rf: RowFocus, index: Int): Modifier =
+    this.onFocusChanged { if (it.isFocused) rf.last = index }
+        .focusRequester(rf.requester(index))

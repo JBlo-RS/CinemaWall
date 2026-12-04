@@ -49,6 +49,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,6 +113,13 @@ fun mediaItemFor(url: String): MediaItem {
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerSurface(player: ExoPlayer, modifier: Modifier = Modifier, controls: Boolean = false) {
+    // Keep the screen awake while a video is open, so the Fire TV screensaver
+    // doesn't cut in during playback.
+    val keepAwakeView = LocalView.current
+    DisposableEffect(Unit) {
+        keepAwakeView.keepScreenOn = true
+        onDispose { keepAwakeView.keepScreenOn = false }
+    }
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
