@@ -521,9 +521,31 @@ private fun HomeButtonSettings() {
 @Composable
 private fun AppsSettings() {
     val app = CinemaWallApp.instance
-    Heading("Apps", "Hidden apps are listed at the bottom of the Apps tab, where you can show them again.")
+    val prefs = app.prefs
+    val cw = LocalCw.current
+    val apps by app.apps.apps.collectAsState()
+    Heading(
+        "Apps",
+        "Switch off any app you don't want to see. Hidden apps still work — they're just kept off the Home dock and the Apps tab (where they're listed at the bottom so you can switch them back on).",
+    )
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Pill("Show all") { prefs.setHiddenApps(emptySet()) }
+        Pill("Hide all") { prefs.setHiddenApps(apps.map { it.packageName }) }
         Pill("Open Fire TV settings") { app.apps.openSystemSettings() }
+    }
+    if (apps.isEmpty()) {
+        Text("No apps found yet.", color = cw.muted, fontSize = 15.sp)
+    } else {
+        val hidden = prefs.hidden
+        apps.forEach { a ->
+            ToggleRow(a.label, a.packageName !in hidden) { show ->
+                prefs.setHidden(a.packageName, !show)
+                if (!show) {
+                    val p = prefs.pinned ?: emptyList()
+                    if (a.packageName in p) prefs.setPinned(p - a.packageName)
+                }
+            }
+        }
     }
 }
 

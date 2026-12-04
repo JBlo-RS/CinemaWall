@@ -96,6 +96,11 @@ class Prefs(context: Context) {
         hiddenRaw = s.joinToString("\n")
     }
 
+    /** Replace the whole hidden-apps set (used by Show all / Hide all). */
+    fun setHiddenApps(pkgs: Collection<String>) {
+        hiddenRaw = pkgs.distinct().joinToString("\n")
+    }
+
     // ---------- favourite channels ----------
 
     val favourites: List<String>
