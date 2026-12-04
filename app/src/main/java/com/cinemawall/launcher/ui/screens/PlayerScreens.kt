@@ -138,7 +138,7 @@ fun PlayerSurface(player: ExoPlayer, modifier: Modifier = Modifier, controls: Bo
 /** Small muted live preview used in the TV guide. */
 @OptIn(UnstableApi::class)
 @Composable
-fun LivePreview(url: String?, modifier: Modifier = Modifier) {
+fun LivePreview(url: String?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val context = LocalContext.current
     val player = remember { buildPlayer(context).apply { volume = 0f; playWhenReady = true } }
     DisposableEffect(Unit) { onDispose { player.release() } }
@@ -158,10 +158,10 @@ fun LivePreview(url: String?, modifier: Modifier = Modifier) {
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(url, active) {
+    LaunchedEffect(url, active, enabled) {
         player.stop()
         player.clearMediaItems()
-        if (url != null && active) {
+        if (url != null && active && enabled) {
             delay(800) // wait until the remote settles on a channel
             player.setMediaItem(mediaItemFor(url))
             player.prepare()

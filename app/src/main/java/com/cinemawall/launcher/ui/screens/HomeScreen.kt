@@ -1,6 +1,8 @@
 package com.cinemawall.launcher.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusRestorer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,6 +108,7 @@ fun homeRowChannels(iptv: IptvState, choice: String, favs: List<Channel>): Pair<
 
 const val FAVOURITES_ROW = "*fav"
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
@@ -123,6 +126,9 @@ fun HomeScreen(nav: Navigator) {
     val dock = dockApps(apps, prefs.pinned, prefs.hidden)
 
     var heroId by remember { mutableStateOf(iptv.channel(prefs.lastChannel)?.id ?: liveRow.firstOrNull()?.id) }
+    // The live preview only decodes video while the channel ("On now") row has focus,
+    // so moving around the app dock and other rows stays snappy on low-power sticks.
+    var onChannels by remember { mutableStateOf(true) }
     val hero = heroId?.let { iptv.channel(it) } ?: liveRow.firstOrNull()
     val heroProg = hero?.let { iptv.nowOn(it, now) }
 
@@ -154,7 +160,7 @@ fun HomeScreen(nav: Navigator) {
                     .clip(RoundedCornerShape(18.dp)).background(Color.Black)
             ) {
                 Artwork(hero.logo, hero.name, Modifier.fillMaxSize(), logo = true)
-                LivePreview(hero.url, Modifier.fillMaxSize())
+                LivePreview(hero.url, Modifier.fillMaxSize(), enabled = onChannels)
                 Row(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
                         .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xCC0A0610)))
@@ -232,12 +238,12 @@ fun HomeScreen(nav: Navigator) {
                     val rowFocus = takeFocus()
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectionTitle(rowTitle)
-                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        LazyRow(modifier = Modifier.bleed().focusRestorer(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                             itemsIndexed(liveRow, key = { _, c -> c.id }) { i, c ->
                                 ChannelCard(
                                     c, iptv.nowOn(c, now), now, prefs.isFavourite(c.id),
                                     modifier = if (i == 0) rowFocus else Modifier,
-                                    onFocus = { heroId = c.id },
+                                    onFocus = { heroId = c.id; onChannels = true },
                                     onMenu = { prefs.toggleFavourite(c.id) },
                                 ) { nav.go(Route.PlayLive(c.id)) }
                             }
@@ -248,18 +254,18 @@ fun HomeScreen(nav: Navigator) {
                 val appsFocus = takeFocus()
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SectionTitle("Your apps")
-                    LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    LazyRow(modifier = Modifier.bleed().focusRestorer(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         itemsIndexed(dock, key = { _, a -> a.packageName }) { i, a ->
                             AppTile(
                                 a, 150.dp,
                                 (if (i == 0) appsFocus else Modifier)
-                                    .tvFocusable(RoundedCornerShape(12.dp), onMenu = { nav.tab(Tab.Apps) }) { app.apps.launch(a) },
+                                    .tvFocusable(RoundedCornerShape(12.dp), onFocus = { onChannels = false }, onMenu = { nav.tab(Tab.Apps) }) { app.apps.launch(a) },
                             )
                         }
                         item(key = "all-apps") {
                             Box(
                                 Modifier.width(150.dp).height(84.dp)
-                                    .tvFocusable(RoundedCornerShape(12.dp)) { nav.tab(Tab.Apps) }
+                                    .tvFocusable(RoundedCornerShape(12.dp), onFocus = { onChannels = false }) { nav.tab(Tab.Apps) }
                                     .background(cw.surface2),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -272,7 +278,7 @@ fun HomeScreen(nav: Navigator) {
                 if (resume.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectionTitle("Continue watching")
-                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        LazyRow(modifier = Modifier.bleed().focusRestorer(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                             itemsIndexed(resume, key = { _, r -> r.key }) { _, r ->
                                 WideCard(r.title, r.subtitle, r.art, r.progress) {
                                     nav.go(Route.PlayVod(r.key, r.title, r.subtitle, r.url, r.art, r.seriesId))
@@ -285,7 +291,7 @@ fun HomeScreen(nav: Navigator) {
                 if (recentFilms.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectionTitle("Recently added films")
-                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        LazyRow(modifier = Modifier.bleed().focusRestorer(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                             itemsIndexed(recentFilms, key = { _, m -> m.id }) { _, m ->
                                 PosterCard(m.title, m.poster, m.year) {
                                     nav.go(Route.PlayVod(m.id, m.title, m.year ?: "Film", m.url, m.poster))
