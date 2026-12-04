@@ -426,6 +426,53 @@ private fun HomeSettings() {
         }
     }
     Pill("Reset the app dock to default") { prefs.resetPinned() }
+
+    Spacer(Modifier.height(8.dp))
+    ToggleRow("Small live preview on Home", prefs.homePreview) { prefs.homePreview = it }
+
+    val iptv by app.iptv.state.collectAsState()
+    val favs = prefs.favourites.mapNotNull { iptv.channel(it) }
+    val (currentTitle, _) = homeRowChannels(iptv, prefs.homeRow, favs)
+    var choosing by remember { mutableStateOf(false) }
+    Text("“On now” row on Home", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Pill(if (choosing) "Done" else "Choose what it shows") { choosing = !choosing }
+        Text(
+            (if (prefs.homeRow.isEmpty()) "Automatic: " else "") + currentTitle.removePrefix("On now · "),
+            color = cw.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+    if (choosing) {
+        RadioRow("Automatic — favourites, otherwise a sports group (HEVC first)", prefs.homeRow.isEmpty()) { prefs.homeRow = "" }
+        RadioRow("My favourite channels", prefs.homeRow == FAVOURITES_ROW) { prefs.homeRow = FAVOURITES_ROW }
+        iptv.channelGroups.forEach { g ->
+            RadioRow(g, prefs.homeRow == g) { prefs.homeRow = g }
+        }
+    }
+}
+
+@Composable
+private fun RadioRow(label: String, selected: Boolean, onPick: () -> Unit) {
+    val cw = LocalCw.current
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().height(54.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .tvFocusable(RoundedCornerShape(14.dp), scale = 1.02f) { onPick() }
+            .background(if (focused) cw.surface2 else cw.surface)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            Modifier.size(22.dp).clip(CircleShape)
+                .border(2.dp, if (selected) cw.accent else cw.muted, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Box(Modifier.size(12.dp).clip(CircleShape).background(cw.accent))
+        }
+        Text(label, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 fun isHomeServiceEnabled(context: Context): Boolean {

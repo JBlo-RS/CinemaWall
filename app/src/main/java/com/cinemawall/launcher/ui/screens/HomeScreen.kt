@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -40,7 +42,11 @@ import com.cinemawall.launcher.CinemaWallApp
 import com.cinemawall.launcher.ui.RowPad
 import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.data.AppEntry
+import com.cinemawall.launcher.data.Channel
+import com.cinemawall.launcher.data.ChannelFilter
+import com.cinemawall.launcher.data.IptvState
 import com.cinemawall.launcher.ui.AppTile
+import com.cinemawall.launcher.ui.Artwork
 import com.cinemawall.launcher.ui.AutoFocus
 import com.cinemawall.launcher.ui.ChannelCard
 import com.cinemawall.launcher.ui.DisplayFont
@@ -76,6 +82,30 @@ fun dockApps(all: List<AppEntry>, pinned: List<String>?, hidden: Set<String>): L
     }
 }
 
+/**
+ * Channels for the Home "On now" row and its title. Automatic means your
+ * favourites if you have any, otherwise a sports group (HEVC first).
+ */
+fun homeRowChannels(iptv: IptvState, choice: String, favs: List<Channel>): Pair<String, List<Channel>> {
+    fun group(g: String) = iptv.channels.filter { it.group == g }
+    return when {
+        choice == FAVOURITES_ROW && favs.isNotEmpty() -> "On now · Favourite channels" to favs
+        choice.isNotEmpty() && choice != FAVOURITES_ROW && iptv.channels.any { it.group == choice } -> "On now · $choice" to group(choice)
+        favs.isNotEmpty() -> "On now · Favourite channels" to favs
+        else -> {
+            val sports = iptv.channelGroups
+                .filter { ChannelFilter.plain(it).contains("SPORT") }
+                .maxByOrNull { g ->
+                    val p = ChannelFilter.plain(g)
+                    (if (Regex("HEVC|H\\.?265").containsMatchIn(p)) 2 else 0) + (if (Regex("\\bUK\\b").containsMatchIn(p)) 1 else 0)
+                }
+            if (sports != null) "On now · $sports" to group(sports) else "On now" to iptv.channels.take(15)
+        }
+    }
+}
+
+const val FAVOURITES_ROW = "*fav"
+
 @Composable
 fun HomeScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
@@ -86,9 +116,8 @@ fun HomeScreen(nav: Navigator) {
     val now = rememberNow()
 
     val favs = prefs.favourites.mapNotNull { iptv.channel(it) }
-    val liveRow = (favs.ifEmpty { iptv.channels.take(15) }).let { list ->
-        if (prefs.hideNoGuide) list.filter { iptv.epg.containsKey(it.id) } else list
-    }
+    val (rowTitle, liveRowAll) = homeRowChannels(iptv, prefs.homeRow, favs)
+    val liveRow = (if (prefs.hideNoGuide) liveRowAll.filter { iptv.epg.containsKey(it.id) } else liveRowAll).take(40)
     val resume = prefs.resumeList()
     val recentFilms = iptv.movies.sortedByDescending { it.added }.take(15)
     val dock = dockApps(apps, prefs.pinned, prefs.hidden)
@@ -119,6 +148,29 @@ fun HomeScreen(nav: Navigator) {
             )
         )
 
+        if (hero != null && prefs.showLiveOnHome && prefs.homePreview) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 48.dp).size(400.dp, 225.dp)
+                    .clip(RoundedCornerShape(18.dp)).background(Color.Black)
+            ) {
+                Artwork(hero.logo, hero.name, Modifier.fillMaxSize(), logo = true)
+                LivePreview(hero.url, Modifier.fillMaxSize())
+                Row(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                        .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xCC0A0610)))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LiveBadge()
+                    Text(
+                        hero.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
             TopBar(
                 Tab.Home,
@@ -129,7 +181,7 @@ fun HomeScreen(nav: Navigator) {
             Spacer(Modifier.weight(1f))
 
             // ----- hero -----
-            Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.widthIn(max = 700.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (hero != null && prefs.showLiveOnHome) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         LiveBadge()
@@ -179,7 +231,7 @@ fun HomeScreen(nav: Navigator) {
                 if (liveRow.isNotEmpty() && prefs.showLiveOnHome) {
                     val rowFocus = takeFocus()
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionTitle(if (favs.isNotEmpty()) "On now · Favourite channels" else "On now")
+                        SectionTitle(rowTitle)
                         LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                             itemsIndexed(liveRow, key = { _, c -> c.id }) { i, c ->
                                 ChannelCard(

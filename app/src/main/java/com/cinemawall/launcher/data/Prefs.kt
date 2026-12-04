@@ -37,6 +37,10 @@ class Prefs(context: Context) {
     var liveKeywords by stringPref("live_keywords", "")
     /** "all", "best" or "hevc" – see ChannelFilter. */
     var dupMode by stringPref("dup_mode", "all")
+    /** Small muted live picture on Home. */
+    var homePreview by boolPref("home_preview", true)
+    /** What the Home "On now" row shows: "" automatic, "*fav" favourites, otherwise a channel group. */
+    var homeRow by stringPref("home_row", "")
     private var hiddenGroupsRaw by stringPref("hidden_groups", "")
 
     val hiddenGroups: Set<String>

@@ -2,7 +2,12 @@ package com.cinemawall.launcher.ui.screens
 
 import android.content.Context
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.View
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.cinemawall.launcher.R
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -137,10 +142,26 @@ fun LivePreview(url: String?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val player = remember { buildPlayer(context).apply { volume = 0f; playWhenReady = true } }
     DisposableEffect(Unit) { onDispose { player.release() } }
-    LaunchedEffect(url) {
+
+    // Stop the preview while another app is open, start it again on return.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var active by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> active = true
+                Lifecycle.Event.ON_STOP -> active = false
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(url, active) {
         player.stop()
         player.clearMediaItems()
-        if (url != null) {
+        if (url != null && active) {
             delay(800) // wait until the remote settles on a channel
             player.setMediaItem(mediaItemFor(url))
             player.prepare()
@@ -148,12 +169,9 @@ fun LivePreview(url: String?, modifier: Modifier = Modifier) {
     }
     AndroidView(
         factory = { ctx ->
-            PlayerView(ctx).apply {
+            (LayoutInflater.from(ctx).inflate(R.layout.preview_player, null) as PlayerView).apply {
                 this.player = player
-                useController = false
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 isFocusable = false
-                setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                 visibility = View.VISIBLE
             }
         },
