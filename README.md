@@ -45,7 +45,7 @@ Each push to `main` rebuilds that same link. New builds install over the old one
 
 ## 3. Add your IPTV
 
-In Cinema Wall, go to **Settings › Live TV & guide**. The screen shows an address like `http://192.168.1.20:8765`. Open it on your phone (on the same Wi-Fi) and paste:
+In Cinema Wall, go to **Settings › Live TV & guide**. The screen shows an address like `http://192.168.1.20:8765` and a 6-digit code. Open the address on your phone (on the same Wi-Fi), type the code, and paste:
 
 - **Xtream Codes login**: the server address, username and password your provider sent you. Films and series come from the provider's library, and episodes load when you open a show. If live channels won't play, turn on *Play live channels as HLS*.
 - **or an M3U playlist link**: your provider's M3U link
@@ -53,7 +53,9 @@ In Cinema Wall, go to **Settings › Live TV & guide**. The screen shows an addr
 
 Channels, films and series are sorted into your provider's categories automatically.
 
-To trim the channel list, use **Settings › Live TV & guide › Which channels to show**. Type a country such as `UK` to keep only those channels, choose **Prefer HEVC** to show one version of each channel, and switch off individual groups under **Channel groups**. The playlist refreshes every 12 hours, or straight away with *Refresh now*.
+To trim the channel list, use **Settings › Live TV & guide › Which channels to show**. Type a country such as `UK` to keep only those channels, choose **Prefer HEVC** to show one version of each channel, and switch off individual groups under **Channel groups**. The playlist and guide refresh every 12 hours (checked whenever Cinema Wall comes to the front, and every 15 minutes while it runs), or straight away with *Refresh now*. If a refresh fails or your provider sends back an empty list, the last ones that worked are kept.
+
+For your security the phone page never shows saved logins or playlist links: leave a box blank to keep what's saved.
 
 ## 4. Make the Home button open Cinema Wall
 

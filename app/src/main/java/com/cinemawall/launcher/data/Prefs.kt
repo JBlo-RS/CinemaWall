@@ -172,7 +172,8 @@ class Prefs(context: Context) {
     fun resumePosition(key: String): Long = resumeList().firstOrNull { it.key == key }?.position ?: 0L
 
     fun saveResume(r: Resume) {
-        val list = resumeList().filter { it.key != r.key }.toMutableList()
+        // Also replaces an entry an older version saved for the same episode under its address.
+        val list = resumeList().filter { it.key != r.key && it.key != "e:${r.url}" }.toMutableList()
         // Finished (or barely started) items drop off the row.
         val finished = r.duration > 0 && r.position > r.duration * 0.95
         if (!finished && r.position > 30_000) list.add(0, r)

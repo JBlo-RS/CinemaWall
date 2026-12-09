@@ -313,3 +313,49 @@ Confidence levels: **Confirmed** means proven by a test or by an unambiguous cod
 - Settings export/import through the phone page (also softens a key rotation).
 - Memoised `IptvState` indices (`byId`, `byGroup`, sorted VOD) built once per publish.
 - Media3 `MediaSession` for Alexa voice control ("Alexa, pause").
+
+---
+
+## 9. Stage 2 — change log
+
+Fixes applied on `claude/new-session-xkvpry`. CW-002 (signing key) is **not** done yet; it needs the owner's decision (see below).
+
+| Finding | Fix | Files |
+|---|---|---|
+| CW-001 | Live player stops streaming on `ON_STOP` and retunes on `ON_START`; VOD saves its position and pauses (and stays paused on return). The retry loop is paused while in the background. | `ui/screens/PlayerScreens.kt` |
+| CW-003 | `refreshIfStale()` runs on every `MainActivity.onResume` and every 15 min while the app runs. It downloads again after 12 h, and re-reads the saved guide after 12 h so "on now" never runs off the end of its 36 h window. | `data/IptvRepository.kt`, `data/RefreshRules.kt`, `MainActivity.kt` |
+| CW-004 | The cache check depends on the source (the six `xt_*.json` files for Xtream). Each cache carries a `.src` stamp naming the account it came from, so a different account's files are never shown. Files from older versions without a stamp are adopted. | `data/IptvRepository.kt` |
+| CW-005 | Downloads go to a unique `.part` file, are parsed, and only replace the saved copy if they contain channels, films or series. Xtream downloads all six lists before replacing any of them. The error says the last working lists are still shown. | `data/IptvRepository.kt`, `data/RefreshRules.kt` |
+| CW-006 | The previous guide stays visible while refreshing. A failed or empty guide download falls back to the saved guide for the same address. | `data/IptvRepository.kt` |
+| CW-007 | One load at a time (`Mutex`). Starting a new load cancels the old job **and** its HTTP call. A cancelled load publishes nothing. `.part` names are unique. | `data/IptvRepository.kt` |
+| CW-008 | Name matching keeps letters and digits of every script (NFKD, accents removed), never uses an empty key, and is only used when no tvg-id matches. | `data/XmltvParser.kt` |
+| CW-009 | Saving needs a 6-digit code shown on the TV (it changes after 5 wrong tries). The page never contains saved logins or links (blank boxes keep the saved value; a tick box clears the guide address). Cross-origin POSTs are refused. The server binds only to the Wi-Fi/Ethernet address. Responses send `no-store`, `no-referrer` and `DENY` framing headers. | `data/PhoneSetupServer.kt`, `data/SetupForm.kt`, `ui/screens/SettingsScreen.kt`, `README.md` |
+| CW-010 | Xtream live, film and series lists drop repeated ids. | `data/Xtream.kt` |
+| CW-011 | The live player stays on the channel being watched when the list changes. | `ui/screens/PlayerScreens.kt` |
+| CW-012 | Derived lists are `remember`ed by their inputs (Movies, Series, Home, Live). `IptvState.channel()` uses a map. The resume list is parsed once per change. | `ui/screens/*.kt`, `data/IptvRepository.kt`, `data/Prefs.kt` |
+| CW-013 | Full-screen players take audio focus (previews don't). A Media3 `MediaSession` lets Alexa and the remote's transport keys reach the player. **New dependency:** `androidx.media3:media3-session:1.5.1` (same version as the other Media3 libraries). | `ui/screens/PlayerScreens.kt`, `app/build.gradle.kts` |
+| CW-014 | The phone-remote stream has a 90 s read timeout, so a dead connection reconnects. | `data/RemoteControl.kt` |
+| CW-015 | XMLTV offsets work with or without a space, with a colon, or as `Z`. | `data/XmltvParser.kt` |
+| CW-016 / 017 | BOM stripped. Unquoted attributes read. The name is split at the first comma outside quotes. | `data/M3uParser.kt` |
+| CW-018 | Live-looking addresses (`/live/`, `.ts`, `.m3u8`, bare stream number) stay live whatever the group is called. | `data/M3uParser.kt` |
+| CW-019 | Continue watching plays the library's current link, or an Xtream link rebuilt with today's login. Episodes are keyed by series and number (old keys still match, and old progress is picked up). M3U film ids no longer include the address. **One-time effect:** M3U films opened from the library start from the beginning once (old resume entries still play from Continue watching). | `data/Models.kt`, `data/Prefs.kt`, `data/Xtream.kt`, `data/M3uParser.kt`, `ui/screens/MediaScreens.kt`, `ui/screens/PlayerScreens.kt`, `data/RemoteControl.kt` |
+| CW-020 | `android:allowBackup="false"`. | `AndroidManifest.xml` |
+| CW-021 | Playback instructions to `MainActivity` need a per-run in-app token. They are no longer replayed when the activity is re-created. | `MainActivity.kt`, `data/RemoteControl.kt` |
+| CW-022 | Channel + / − go to the next / previous number. Zapping is tuned 350 ms after the last press (the banner updates at once). | `ui/screens/PlayerScreens.kt` |
+| CW-023 | Menu acts once per press, everywhere. | `ui/Components.kt`, `ui/screens/PlayerScreens.kt` |
+| CW-024 | Race-free start/stop, a visible message if the port is busy, 400/403/404/413 replies, and addresses checked before saving. | `data/PhoneSetupServer.kt`, `data/SetupForm.kt` |
+| CW-025 | The Home helper and boot launch stand down after 3 crashes in 2 min. The "enabled" check also reads `accessibility_enabled`. Crash reports are redacted. | `data/CrashGuard.kt`, `service/HomeButtonService.kt`, `CinemaWallApp.kt`, `ui/screens/SettingsScreen.kt` |
+| CW-027 | Downloads are capped at 1 GiB. | `data/IptvRepository.kt` |
+| CW-028 | `ConcurrentHashMap` for episodes. Publishing and filtering share one lock. | `data/IptvRepository.kt` |
+| CW-030 | No compiler warnings (deprecated `quadraticBezierTo` and `ArrowBack` replaced). The `User-Agent` follows the app version. CI runs the tests before building. | `ui/Components.kt`, `ui/screens/*.kt`, `.github/workflows/build.yml` |
+
+**Not changed:** CW-026 (Android background-start rules; nothing to fix in code) and CW-029 (honouring the system font scale could clip fixed-height controls; left as a design decision).
+
+**Verification:**
+- `./gradlew -p audit/parser-tests test`: 35/35 pass (locally and in CI).
+- GitHub Actions "Build APK" via `workflow_dispatch` on this branch: tests and `assembleRelease` **succeeded** with no compiler warnings.
+- Not verified: on-device behaviour (background playback, Home helper, media session with Alexa, focus), real providers, and lint. These still need a Fire TV.
+
+**Persisted data:** no formats were removed. New files sit next to the cache (`*.src` stamps). New preference file: `cinemawall_crashes`. Episode resume and last-episode keys use a new form, and the old form is still read.
+
+**CW-002 (open):** rotating the signing key means every user uninstalls once and loses their settings, and the new key must live in GitHub Actions secrets that only the owner can set. Waiting for a decision.

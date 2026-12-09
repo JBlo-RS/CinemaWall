@@ -590,7 +590,9 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
         }
         player.addListener(listener)
         r.seriesId?.let { prefs.setLastEpisode(it, r.key) }
-        player.setMediaItem(mediaItemFor(url), prefs.resumePosition(r.key))
+        // Older versions saved episodes under "e:<address>".
+        val start = prefs.resumePosition(r.key).takeIf { it > 0 } ?: prefs.resumePosition("e:${r.url}")
+        player.setMediaItem(mediaItemFor(url), start)
         player.prepare()
         onDispose {
             save()
