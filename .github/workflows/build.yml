@@ -27,17 +27,42 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon -p audit/parser-tests test
 
+      # The signing key lives in the repository's Actions secrets, never in the
+      # code. Releases (main and v* tags) must be signed; other branches build
+      # an unsigned APK just to check that everything compiles.
+      - name: Signing key
+        env:
+          CW_KEYSTORE_B64: ${{ secrets.CW_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$CW_KEYSTORE_B64" ]; then
+            echo "$CW_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/cinemawall-release.p12"
+            echo "CW_KEYSTORE_FILE=$RUNNER_TEMP/cinemawall-release.p12" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_REF" = "refs/heads/main" ] || [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::error::Add the CW_KEYSTORE_B64, CW_STORE_PASSWORD, CW_KEY_PASSWORD and CW_KEY_ALIAS secrets (Settings › Secrets and variables › Actions) before building a release."
+            exit 1
+          else
+            echo "::warning::No signing key secrets: building an unsigned APK (fine for checking a branch, can't be installed)."
+          fi
+
       - name: Build
+        env:
+          CW_STORE_PASSWORD: ${{ secrets.CW_STORE_PASSWORD }}
+          CW_KEY_PASSWORD: ${{ secrets.CW_KEY_PASSWORD }}
+          CW_KEY_ALIAS: ${{ secrets.CW_KEY_ALIAS }}
         run: |
           ./gradlew --no-daemon assembleRelease
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/CinemaWall.apk
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk out/CinemaWall.apk
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk out/CinemaWall-unsigned.apk
+          fi
 
       - name: Keep the APK with this run
         uses: actions/upload-artifact@v4
         with:
           name: CinemaWall-apk
-          path: out/CinemaWall.apk
+          path: out/*.apk
 
       # Every push to main refreshes one fixed download link:
       # https://github.com/<you>/<repo>/releases/download/latest/CinemaWall.apk

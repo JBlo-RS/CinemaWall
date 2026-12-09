@@ -16,24 +16,27 @@ android {
         versionName = "0.3.0"
     }
 
-    // A fixed key, so each new build installs over the last one without
-    // losing your settings. It only signs your own sideloaded copy.
+    // Release builds are signed with a key kept outside the repository: CI
+    // passes it in from GitHub Actions secrets (see .github/workflows/build.yml
+    // and the README). The same key every time, so each new build installs
+    // over the last one without losing your settings. Without it (e.g. a
+    // local build) the release APK is left unsigned.
+    val releaseKey = System.getenv("CW_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
     signingConfigs {
-        create("cinemawall") {
-            storeFile = file("cinemawall.keystore")
-            storePassword = "cinemawall"
-            keyAlias = "cinemawall"
-            keyPassword = "cinemawall"
+        if (releaseKey != null) {
+            create("release") {
+                storeFile = file(releaseKey)
+                storePassword = System.getenv("CW_STORE_PASSWORD")
+                keyAlias = System.getenv("CW_KEY_ALIAS") ?: "cinemawall"
+                keyPassword = System.getenv("CW_KEY_PASSWORD") ?: System.getenv("CW_STORE_PASSWORD")
+            }
         }
     }
 
     buildTypes {
-        getByName("debug") {
-            signingConfig = signingConfigs.getByName("cinemawall")
-        }
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("cinemawall")
+            if (releaseKey != null) signingConfig = signingConfigs.getByName("release")
         }
     }
 

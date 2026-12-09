@@ -29,13 +29,22 @@ The included GitHub Actions workflow builds the app in the cloud for free.
    git push -u origin main
    ```
    The `.github` folder must be included. Finder and Explorer can hide it, so use git or GitHub Desktop rather than dragging files.
-3. Open the **Actions** tab and wait for “Build APK” to go green (about 5 minutes).
-4. The APK is then always at:
+3. Add your signing key (once). Builds are signed with a key that is kept in GitHub's secret store, never in the code. Make one on any computer with Java:
+   ```bash
+   keytool -genkeypair -storetype PKCS12 -keystore cinemawall-release.p12 -alias cinemawall \
+     -keyalg RSA -keysize 4096 -validity 10950 -dname "CN=Cinema Wall"
+   base64 -w0 cinemawall-release.p12   # on a Mac: base64 -i cinemawall-release.p12
+   ```
+   Then in the repository open *Settings › Secrets and variables › Actions* and add four secrets: `CW_KEYSTORE_B64` (the base64 text), `CW_STORE_PASSWORD` and `CW_KEY_PASSWORD` (the password you chose), and `CW_KEY_ALIAS` (`cinemawall`). Keep `cinemawall-release.p12` and its password somewhere safe: every future update must be signed with it.
+4. Open the **Actions** tab and wait for “Build APK” to go green (about 5 minutes).
+5. The APK is then always at:
    `https://github.com/YOUR-NAME/cinema-wall/releases/download/latest/CinemaWall.apk`
 
 Each push to `main` rebuilds that same link. New builds install over the old one and keep your settings.
 
-**Prefer to build it yourself?** Open the folder in Android Studio, then choose *Build › Build APK(s)*, or run `./gradlew assembleRelease`.
+> **Upgrading from 0.3.0 or earlier:** older builds were signed with a key that was published in this repository, so it has been replaced. The first build signed with the new key won't install over an old one: uninstall Cinema Wall first (*Settings › Applications › Manage installed applications*), then install the new APK and enter your IPTV details again. Later updates install over it as normal.
+
+**Prefer to build it yourself?** Open the folder in Android Studio, then choose *Build › Build APK(s)*, or run `./gradlew assembleRelease`. To sign a local release build, set `CW_KEYSTORE_FILE` (path to the `.p12`), `CW_STORE_PASSWORD`, `CW_KEY_PASSWORD` and `CW_KEY_ALIAS` first; without them the release APK is left unsigned.
 
 ## 2. Install it on the Fire TV
 
