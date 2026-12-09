@@ -32,6 +32,17 @@ data class Episode(
     val still: String?,
 )
 
+/**
+ * Stable name for an episode in Continue watching and "resume": the series and
+ * the season/episode numbers, not the stream address (which carries the login
+ * and can change).
+ */
+fun episodeKey(seriesId: String, e: Episode) = "e:$seriesId:${e.season}:${e.episode}"
+
+/** Whether a saved key or address (older versions saved "e:<address>" / the address) means this episode. */
+fun Episode.matches(seriesId: String, saved: String?): Boolean =
+    saved != null && (saved == episodeKey(seriesId, this) || saved == url || saved == "e:$url")
+
 data class Series(
     val id: String,
     val title: String,

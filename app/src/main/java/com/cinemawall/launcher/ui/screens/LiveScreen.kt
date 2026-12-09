@@ -96,13 +96,16 @@ fun LiveScreen(nav: Navigator) {
     val ws = now - now % (30 * 60_000L)
     val we = ws + WINDOW_MIN * 60_000L
 
-    val favs = prefs.favourites.mapNotNull { iptv.channel(it) }
-    val groups = (listOf("Favourites", "All") + iptv.channelGroups).distinct()
+    // Rebuilt only when the channels or settings change, not as the focus moves.
+    val favIds = prefs.favourites
+    val hideNoGuide = prefs.hideNoGuide
+    val favs = remember(iptv, favIds) { favIds.mapNotNull { iptv.channel(it) } }
+    val groups = remember(iptv) { (listOf("Favourites", "All") + iptv.channelGroups).distinct() }
     fun channelsIn(g: String): List<Channel> = when (g) {
         "Favourites" -> favs
         "All" -> iptv.channels
         else -> iptv.channels.filter { it.group == g }
-    }.let { l -> if (prefs.hideNoGuide) l.filter { iptv.epg.containsKey(it.id) } else l }
+    }.let { l -> if (hideNoGuide) l.filter { iptv.epg.containsKey(it.id) } else l }
 
     // Open on the channel last watched, in the group last used (if it's in there).
     val target = remember { iptv.channel(prefs.lastChannel) }
@@ -117,7 +120,7 @@ fun LiveScreen(nav: Navigator) {
                 }
         )
     }
-    val shown = channelsIn(group)
+    val shown = remember(iptv, favs, group, hideNoGuide) { channelsIn(group) }
     var focusId by remember { mutableStateOf(target?.id) }
     val focusIdx = shown.indexOfFirst { it.id == focusId }.coerceAtLeast(0)
     val listState = remember(group) { LazyListState(firstVisibleItemIndex = (focusIdx - 2).coerceAtLeast(0)) }

@@ -24,7 +24,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,7 +85,7 @@ fun SettingsScreen(nav: Navigator) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Pill("Back", icon = Icons.Filled.ArrowBack) { nav.back() }
+            Pill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { nav.back() }
             Text("Settings", color = Color.White, fontSize = 34.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             Text(clock(now), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
@@ -262,11 +262,29 @@ private fun LiveSettings(onOpenGroups: () -> Unit) {
 
     Card {
         Text("Easiest: set it up from your phone", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        val problem = server.problem.value
+        val address = server.address
+        val hasNetwork = remember { PhoneSetupServer.localIp() != null }
         Text(
-            server.address?.let { "On a phone on the same Wi-Fi, open  $it  and paste your login or playlist link there." }
-                ?: "Connect the stick to Wi-Fi to set this up from your phone.",
-            color = cw.text2, fontSize = 15.sp,
+            when {
+                problem != null -> problem
+                address != null -> "On a phone on the same Wi-Fi, open  $address  and paste your login or playlist link there."
+                !hasNetwork -> "Connect the stick to Wi-Fi to set this up from your phone."
+                else -> "Starting the phone page…"
+            },
+            color = if (problem != null) Color(0xFFFF8A8A) else cw.text2, fontSize = 15.sp,
         )
+        if (address != null && problem == null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Code to enter on the phone:", color = cw.text2, fontSize = 15.sp)
+                Text(server.pin.value, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            }
+            Text(
+                "If the page won't open, the phone may be on a guest network that keeps devices apart — " +
+                    "use the same Wi-Fi as the TV, or type the details below with the remote.",
+                color = cw.muted, fontSize = 13.sp,
+            )
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -479,8 +497,13 @@ private fun RadioRow(label: String, selected: Boolean, onPick: () -> Unit) {
 }
 
 fun isHomeServiceEnabled(context: Context): Boolean {
+    val on = try {
+        Settings.Secure.getInt(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1
+    } catch (_: Exception) {
+        true // some builds don't report it; fall back to the list below
+    }
     val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-    return enabled.split(':').any { it.startsWith(context.packageName + "/") }
+    return on && enabled.split(':').any { it.startsWith(context.packageName + "/") }
 }
 
 @Composable

@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -67,6 +68,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.cinemawall.launcher.CinemaWallApp
@@ -92,8 +94,13 @@ import kotlinx.coroutines.delay
 // Player helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * [audioFocus]: the full-screen players take audio focus (other apps' sound
+ * pauses, and they pause if another app starts playing). The small previews
+ * don't, so they never interrupt anything.
+ */
 @OptIn(UnstableApi::class)
-fun buildPlayer(context: Context): ExoPlayer {
+fun buildPlayer(context: Context, audioFocus: Boolean = false): ExoPlayer {
     val http = DefaultHttpDataSource.Factory()
         .setUserAgent(IptvRepository.USER_AGENT)
         .setAllowCrossProtocolRedirects(true)
@@ -104,7 +111,47 @@ fun buildPlayer(context: Context): ExoPlayer {
     val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
     return ExoPlayer.Builder(context, renderers)
         .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
+        .setAudioAttributes(
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+            audioFocus,
+        )
         .build()
+}
+
+/**
+ * A media session for a full-screen player, so Alexa ("Alexa, pause") and the
+ * remote's play/pause buttons reach it.
+ */
+@Composable
+private fun PlayerMediaSession(player: ExoPlayer) {
+    val context = LocalContext.current
+    DisposableEffect(player) {
+        val session = try {
+            MediaSession.Builder(context, player).setId("cinemawall-" + SystemClock.elapsedRealtimeNanos()).build()
+        } catch (_: Exception) {
+            null
+        }
+        onDispose { session?.release() }
+    }
+}
+
+/** True while Cinema Wall is on screen (between ON_START and ON_STOP). */
+@Composable
+private fun rememberInForeground(): Boolean {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var active by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> active = true
+                Lifecycle.Event.ON_STOP -> active = false
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return active
 }
 
 fun mediaItemFor(url: String): MediaItem {
@@ -160,19 +207,7 @@ fun LivePreview(url: String?, modifier: Modifier = Modifier, enabled: Boolean = 
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
 
     // Stop the preview while another app is open, start it again on return.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var active by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> active = true
-                Lifecycle.Event.ON_STOP -> active = false
-                else -> Unit
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
+    val active = rememberInForeground()
 
     LaunchedEffect(url, active, enabled) {
         player.stop()
@@ -208,15 +243,26 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
     val context = LocalContext.current
     val now = rememberNow(10_000L)
 
+    // The channel on screen now (changes as you zap). When the channel list is
+    // refreshed while watching, stay on it rather than jumping back to the one
+    // this screen was opened with.
+    var playingId by remember { mutableStateOf(channelId) }
     val list = remember(iptv.channels, channelId) {
         val favs = prefs.favourites.mapNotNull { iptv.channel(it) }
         if (favs.any { it.id == channelId }) favs else iptv.channels
     }
-    var index by remember(list) { mutableIntStateOf(list.indexOfFirst { it.id == channelId }.coerceAtLeast(0)) }
+    var index by remember(list) {
+        mutableIntStateOf(
+            list.indexOfFirst { it.id == playingId }.takeIf { it >= 0 }
+                ?: list.indexOfFirst { it.id == channelId }.coerceAtLeast(0)
+        )
+    }
     val channel = list.getOrNull(index)
+    // Stop streaming while another app is in front or the TV is asleep.
+    val inForeground = rememberInForeground()
 
     val player = remember {
-        buildPlayer(context).apply {
+        buildPlayer(context, audioFocus = true).apply {
             playWhenReady = true
             setWakeMode(C.WAKE_MODE_NETWORK) // keep Wi-Fi awake for all-day viewing
         }
@@ -252,6 +298,8 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
         }
     }
 
+    PlayerMediaSession(player)
+
     fun load(c: Channel) {
         error = null
         player.setMediaItem(mediaItemFor(c.url))
@@ -259,21 +307,32 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
         player.play()
     }
 
-    LaunchedEffect(channel?.id) {
-        if (channel == null) return@LaunchedEffect
+    LaunchedEffect(inForeground) {
+        if (!inForeground) {
+            player.stop() // frees the stream (and the provider connection) until we're back
+        }
+    }
+
+    val firstTune = remember { booleanArrayOf(true) }
+    LaunchedEffect(channel?.id, inForeground) {
+        if (channel == null || !inForeground) return@LaunchedEffect
+        playingId = channel.id
+        showBanner = true
+        bannerToken++
+        // Holding ▲/▼ steps through channels; only tune once the remote settles.
+        if (!firstTune[0]) delay(350)
+        firstTune[0] = false
         prefs.lastChannel = channel.id
         error = null
         attempts = 0
         load(channel)
-        showBanner = true
-        bannerToken++
     }
 
     // Reconnect only when playback has actually failed: the player reported
     // an error, or the live stream ended. Slow or jerky pictures are left
     // alone. Retries after 5s, 10s, 20s, 30s, then every minute, with no limit.
-    LaunchedEffect(channel?.id) {
-        if (channel == null) return@LaunchedEffect
+    LaunchedEffect(channel?.id, inForeground) {
+        if (channel == null || !inForeground) return@LaunchedEffect
         var failedSince = 0L
         while (true) {
             delay(2_000)
@@ -348,14 +407,17 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown || showList) return@onKeyEvent false
                 when (e.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { step(-1); true }
-                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { step(1); true }
+                    // ▲ / ▼ move up and down the channel list (as on screen); the
+                    // remote's Channel + / − go to the next / previous number.
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> { step(-1); true }
+                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_UP -> { step(1); true }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showList = true; true }
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> {
                         showBanner = true; bannerToken++; true
                     }
                     KeyEvent.KEYCODE_MENU -> {
-                        channel?.let { prefs.toggleFavourite(it.id) }
+                        // Once per press: holding the button must not flip it back and forth.
+                        if (e.nativeKeyEvent.repeatCount == 0) channel?.let { prefs.toggleFavourite(it.id) }
                         showBanner = true; bannerToken++; true
                     }
                     else -> false
@@ -498,7 +560,9 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
     val prefs = app.prefs
     val context = LocalContext.current
     val cw = LocalCw.current
-    val player = remember { buildPlayer(context).apply { playWhenReady = true } }
+    val player = remember { buildPlayer(context, audioFocus = true).apply { playWhenReady = true } }
+    // The library's current address for this title (the saved one may carry an old login).
+    val url = remember(r) { app.iptv.currentVodUrl(r.key, r.url) }
     var error by remember { mutableStateOf<String?>(null) }
     var retries by remember { mutableIntStateOf(0) }
     var retryToken by remember { mutableIntStateOf(0) }
@@ -507,7 +571,7 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
         val dur = player.duration.let { if (it == C.TIME_UNSET || it < 0) 0L else it }
         prefs.saveResume(
             Prefs.Resume(
-                key = r.key, title = r.title, subtitle = r.subtitle, art = r.art, url = r.url,
+                key = r.key, title = r.title, subtitle = r.subtitle, art = r.art, url = url,
                 position = player.currentPosition.coerceAtLeast(0L), duration = dur,
                 seriesId = r.seriesId, updated = System.currentTimeMillis(),
             )
@@ -525,8 +589,8 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
             }
         }
         player.addListener(listener)
-        r.seriesId?.let { prefs.setLastEpisode(it, r.url) }
-        player.setMediaItem(mediaItemFor(r.url), prefs.resumePosition(r.key))
+        r.seriesId?.let { prefs.setLastEpisode(it, r.key) }
+        player.setMediaItem(mediaItemFor(url), prefs.resumePosition(r.key))
         player.prepare()
         onDispose {
             save()
@@ -545,6 +609,15 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
         while (true) {
             delay(15_000)
             if (player.isPlaying) save()
+        }
+    }
+    PlayerMediaSession(player)
+    // Leaving for another app or sleep: remember the spot and pause (it stays paused on return).
+    val inForeground = rememberInForeground()
+    LaunchedEffect(inForeground) {
+        if (!inForeground) {
+            if (player.currentPosition > 0) save()
+            player.pause()
         }
     }
 

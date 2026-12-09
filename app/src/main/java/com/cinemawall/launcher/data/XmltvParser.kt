@@ -18,8 +18,8 @@ object XmltvParser {
         input: InputStream,
         channels: List<Channel>,
         hoursAhead: Int = 36,
+        now: Long = System.currentTimeMillis(),
     ): Map<String, List<Programme>> {
-        val now = System.currentTimeMillis()
         val from = now - 3 * 3600_000L
         val to = now + hoursAhead * 3600_000L
 
@@ -27,9 +27,10 @@ object XmltvParser {
         val byTvgId = HashMap<String, MutableList<Channel>>()
         val byName = HashMap<String, MutableList<Channel>>()
         for (c in channels) {
-            c.tvgId?.let { byTvgId.getOrPut(it.lowercase()) { ArrayList() }.add(c) }
-            byName.getOrPut(norm(c.name)) { ArrayList() }.add(c)
-            c.tvgName?.let { byName.getOrPut(norm(it)) { ArrayList() }.add(c) }
+            c.tvgId?.trim()?.ifEmpty { null }?.let { byTvgId.getOrPut(it.lowercase()) { ArrayList() }.add(c) }
+            // A name that normalises to nothing (symbols only) must never match anything.
+            norm(c.name).takeIf { it.isNotEmpty() }?.let { byName.getOrPut(it) { ArrayList() }.add(c) }
+            c.tvgName?.let(::norm)?.takeIf { it.isNotEmpty() }?.let { byName.getOrPut(it) { ArrayList() }.add(c) }
         }
         // guide channel id -> our channels
         val resolved = HashMap<String, List<Channel>>()
@@ -53,9 +54,12 @@ object XmltvParser {
                                 names.add(parser.nextText())
                             }
                         }
+                        // An exact tvg-id match wins; the display name is only a fallback.
                         val match = LinkedHashSet<Channel>()
-                        byTvgId[id.lowercase()]?.let { match.addAll(it) }
-                        names.forEach { n -> byName[norm(n)]?.let { match.addAll(it) } }
+                        byTvgId[id.trim().lowercase()]?.let { match.addAll(it) }
+                        if (match.isEmpty()) {
+                            names.forEach { n -> norm(n).takeIf { it.isNotEmpty() }?.let { k -> byName[k]?.let { match.addAll(it) } } }
+                        }
                         if (match.isNotEmpty()) resolved[id] = match.toList()
                     }
                     "programme" -> {
@@ -74,7 +78,7 @@ object XmltvParser {
                             }
                         }
                         if (stop > from && start < to && stop > start) {
-                            val targets = resolved[chId] ?: byTvgId[chId.lowercase()]
+                            val targets = resolved[chId] ?: byTvgId[chId.trim().lowercase()]
                             if (targets != null) {
                                 val p = Programme(start, stop, title?.trim().orEmpty().ifBlank { "Untitled" }, desc?.trim())
                                 for (c in targets) out.getOrPut(c.id) { ArrayList() }.add(p)
@@ -91,24 +95,42 @@ object XmltvParser {
         return out.mapValues { (_, v) -> v.sortedBy { it.start }.distinctBy { it.start } }
     }
 
-    private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
+    private val nonAlnum = Regex("[^\\p{L}\\p{N}]")
+    private val marks = Regex("\\p{M}+")
 
-    private val formatWithZone = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue() = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
-    }
+    /**
+     * Name used to match guide channels to playlist channels: lower case,
+     * accents removed, letters and digits of any script kept ("BBC One HD" →
+     * "bbconehd", "Κανάλι Ένα" → "καναλιενα").
+     */
+    fun norm(s: String): String =
+        java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFKD)
+            .replace(marks, "").replace(nonAlnum, "")
+
     private val formatUtc = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue() =
             SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
     }
+    private val offsetRegex = Regex("""^([+-])(\d{2}):?(\d{2})$""")
 
+    /**
+     * XMLTV time, e.g. "20240101120000 +0100". The offset may also come
+     * without the space ("…120000+0100"), with a colon ("+01:00"), as "Z",
+     * or be missing (then UTC).
+     */
     fun parseTime(value: String?): Long {
         if (value.isNullOrBlank()) return 0L
         val v = value.trim()
         return try {
-            val digits = v.takeWhile { it.isDigit() }.take(14).padEnd(14, '0')
-            val zone = v.substringAfter(' ', "").trim()
-            if (zone.isNotEmpty()) formatWithZone.get()!!.parse("$digits $zone")?.time ?: 0L
-            else formatUtc.get()!!.parse(digits)?.time ?: 0L
+            val raw = v.takeWhile { it.isDigit() }
+            if (raw.length < 8) return 0L
+            val digits = raw.take(14).padEnd(14, '0')
+            val zone = v.substring(raw.length).trim()
+            val utc = formatUtc.get()!!.parse(digits)?.time ?: return 0L
+            val m = offsetRegex.find(zone) ?: return utc // "", "Z", "UTC", "GMT" or unknown
+            val sign = if (m.groupValues[1] == "-") -1 else 1
+            val minutes = m.groupValues[2].toInt() * 60 + m.groupValues[3].toInt()
+            utc - sign * minutes * 60_000L
         } catch (_: Exception) {
             0L
         }

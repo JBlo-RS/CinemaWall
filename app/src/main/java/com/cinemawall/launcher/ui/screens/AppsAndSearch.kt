@@ -23,7 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -254,7 +254,7 @@ fun SearchScreen(nav: Navigator) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Pill("Back", icon = Icons.Filled.ArrowBack) { nav.back() }
+            Pill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { nav.back() }
             Text("Search", color = Color.White, fontSize = 32.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold)
             Text("Live TV, films, series and apps in one place", color = cw.muted, fontSize = 14.sp)
             Spacer(Modifier.weight(1f))

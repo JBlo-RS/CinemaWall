@@ -30,10 +30,12 @@ class CinemaWallApp : Application() {
             try {
                 val time = java.text.SimpleDateFormat("d MMM yyyy HH:mm:ss", java.util.Locale.UK).format(java.util.Date())
                 java.io.File(filesDir, CRASH_FILE).writeText(
-                    "Cinema Wall ${BuildConfig.VERSION_NAME} crashed on $time\n\n" + android.util.Log.getStackTraceString(error)
+                    "Cinema Wall ${BuildConfig.VERSION_NAME} crashed on $time\n\n" +
+                        com.cinemawall.launcher.data.CrashGuard.redact(android.util.Log.getStackTraceString(error))
                 )
             } catch (_: Exception) {
             }
+            try { com.cinemawall.launcher.data.CrashGuard.record(this) } catch (_: Exception) {}
             previous?.uncaughtException(thread, error)
         }
         prefs = Prefs(this)

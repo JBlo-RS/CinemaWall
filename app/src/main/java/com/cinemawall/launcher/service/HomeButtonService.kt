@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.cinemawall.launcher.CinemaWallApp
 import com.cinemawall.launcher.MainActivity
+import com.cinemawall.launcher.data.CrashGuard
 
 /**
  * Fire TV doesn't let you choose a different home app, so this helper watches
@@ -37,9 +38,11 @@ class HomeButtonService : AccessibilityService() {
     override fun onInterrupt() {}
 
     private fun enabled(): Boolean = try {
-        CinemaWallApp.instance.prefs.homeOverride
+        // Stand down while Cinema Wall keeps crashing, so Amazon's home (and its
+        // settings) stay reachable instead of relaunching a crashing app forever.
+        CinemaWallApp.instance.prefs.homeOverride && !CrashGuard.recentlyLooping(this)
     } catch (_: Exception) {
-        true
+        false
     }
 
     private fun openCinemaWall() {
@@ -70,7 +73,11 @@ class HomeButtonService : AccessibilityService() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
-        val on = try { CinemaWallApp.instance.prefs.homeOverride } catch (_: Exception) { true }
+        val on = try {
+            CinemaWallApp.instance.prefs.homeOverride && !CrashGuard.recentlyLooping(context)
+        } catch (_: Exception) {
+            false
+        }
         if (on) HomeButtonService.launch(context)
     }
 }

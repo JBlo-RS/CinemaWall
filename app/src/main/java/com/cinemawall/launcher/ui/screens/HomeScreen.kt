@@ -118,12 +118,21 @@ fun HomeScreen(nav: Navigator) {
     val apps by app.apps.apps.collectAsState()
     val now = rememberNow()
 
-    val favs = prefs.favourites.mapNotNull { iptv.channel(it) }
-    val (rowTitle, liveRowAll) = homeRowChannels(iptv, prefs.homeRow, favs)
-    val liveRow = (if (prefs.hideNoGuide) liveRowAll.filter { iptv.epg.containsKey(it.id) } else liveRowAll).take(40)
+    // Each list is rebuilt only when what it depends on changes; moving the
+    // focus around Home (which changes the hero) must stay cheap.
+    val favIds = prefs.favourites
+    val favs = remember(iptv, favIds) { favIds.mapNotNull { iptv.channel(it) } }
+    val homeRow = prefs.homeRow
+    val hideNoGuide = prefs.hideNoGuide
+    val (rowTitle, liveRow) = remember(iptv, homeRow, favs, hideNoGuide) {
+        val (title, all) = homeRowChannels(iptv, homeRow, favs)
+        title to (if (hideNoGuide) all.filter { iptv.epg.containsKey(it.id) } else all).take(40)
+    }
     val resume = prefs.resumeList()
-    val recentFilms = iptv.movies.sortedByDescending { it.added }.take(15)
-    val dock = dockApps(apps, prefs.pinned, prefs.hidden)
+    val recentFilms = remember(iptv.movies) { iptv.movies.sortedByDescending { it.added }.take(15) }
+    val pinned = prefs.pinned
+    val hiddenApps = prefs.hidden
+    val dock = remember(apps, pinned, hiddenApps) { dockApps(apps, pinned, hiddenApps) }
 
     var heroId by remember { mutableStateOf(iptv.channel(prefs.lastChannel)?.id ?: liveRow.firstOrNull()?.id) }
     // The live preview only decodes video while the channel ("On now") row has focus,

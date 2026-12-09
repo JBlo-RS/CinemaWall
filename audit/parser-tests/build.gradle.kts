@@ -1,8 +1,9 @@
-// Stand-alone JVM tests for the app's pure parsers (M3U, XMLTV, Xtream).
+// Stand-alone JVM tests for the app's plain-Kotlin logic: the M3U, XMLTV and
+// Xtream parsers, refresh rules, the phone setup form and the crash guard.
 // Not part of the app build: it reads the real sources from ../../app and
 // runs them against Robolectric's android-all jar (real Uri, JsonReader,
 // XmlPullParser), so no Android SDK or device is needed.
-//   cd audit/parser-tests && gradle test
+//   ./gradlew -p audit/parser-tests test   (from the repository root; CI runs this)
 plugins { kotlin("jvm") version "2.0.21" }
 repositories { mavenCentral() }
 
@@ -10,7 +11,7 @@ val appData = file("../../app/src/main/java/com/cinemawall/launcher/data")
 val synced = layout.buildDirectory.dir("app-src")
 
 val syncAppSources by tasks.registering(Sync::class) {
-    from(appData) { include("M3uParser.kt", "XmltvParser.kt", "Xtream.kt") }
+    from(appData) { include("M3uParser.kt", "XmltvParser.kt", "Xtream.kt", "RefreshRules.kt", "SetupForm.kt", "CrashGuard.kt") }
     // Models.kt minus AppEntry, which needs Compose.
     from(appData) {
         include("Models.kt")
@@ -29,7 +30,6 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")
 }
-kotlin { jvmToolchain(21) }
 tasks.test {
     useJUnit()
     testLogging { events("passed", "failed"); showStandardStreams = true }

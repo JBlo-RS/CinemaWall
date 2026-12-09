@@ -49,7 +49,10 @@ class RemoteControl(
 
     private val streamHttp = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS) // the relay holds the connection open
+        // The relay holds the connection open and sends a keepalive about every
+        // 45 s. If nothing at all arrives for 90 s the connection is dead (Wi-Fi
+        // roam, router timeout) and listen() fails, so the loop reconnects.
+        .readTimeout(90, TimeUnit.SECONDS)
         .build()
     private val postHttp = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -235,8 +238,9 @@ class RemoteControl(
                     val eps = try { iptv.episodes(series) } catch (_: Exception) { emptyList() }
                     if (o.optString("cmd") == "playep") {
                         eps.getOrNull(o.optInt("i", -1))?.let { e ->
-                            prefs.setLastEpisode(series.id, e.url)
-                            playVod("e:${e.url}", series.title, "S${e.season} · E${e.episode}", e.url, e.still ?: series.poster, series.id)
+                            val key = episodeKey(series.id, e)
+                            prefs.setLastEpisode(series.id, key)
+                            playVod(key, series.title, "S${e.season} · E${e.episode}", e.url, e.still ?: series.poster, series.id)
                         }
                         return@launch
                     }
@@ -318,6 +322,7 @@ class RemoteControl(
         val i = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             .putExtras(extras)
+            .putExtra(MainActivity.EXTRA_TOKEN, MainActivity.INTERNAL_TOKEN)
         try { context.startActivity(i) } catch (_: Exception) {}
     }
 

@@ -135,10 +135,16 @@ class Prefs(context: Context) {
         val progress: Float get() = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     }
 
+    // Parsed once per change: Home and the series page read this on every redraw.
+    private var resumeCacheRaw: String? = null
+    private var resumeCache: List<Resume> = emptyList()
+
     fun resumeList(): List<Resume> {
+        val raw = resumeRaw
+        if (raw == resumeCacheRaw) return resumeCache
         val out = ArrayList<Resume>()
         try {
-            val arr = JSONArray(resumeRaw)
+            val arr = JSONArray(raw)
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 out.add(
@@ -157,7 +163,10 @@ class Prefs(context: Context) {
             }
         } catch (_: Exception) {
         }
-        return out.sortedByDescending { it.updated }
+        val sorted = out.sortedByDescending { it.updated }
+        resumeCache = sorted
+        resumeCacheRaw = raw
+        return sorted
     }
 
     fun resumePosition(key: String): Long = resumeList().firstOrNull { it.key == key }?.position ?: 0L
@@ -179,15 +188,16 @@ class Prefs(context: Context) {
         resumeRaw = arr.toString()
     }
 
+    /** The episode last played in a series: an [episodeKey] (or, from older versions, its address). */
     fun lastEpisode(seriesId: String): String? = try {
         JSONObject(lastEpisodeRaw).optString(seriesId).ifBlank { null }
     } catch (_: Exception) {
         null
     }
 
-    fun setLastEpisode(seriesId: String, episodeUrl: String) {
+    fun setLastEpisode(seriesId: String, episodeKey: String) {
         val o = try { JSONObject(lastEpisodeRaw) } catch (_: Exception) { JSONObject() }
-        o.put(seriesId, episodeUrl)
+        o.put(seriesId, episodeKey)
         lastEpisodeRaw = o.toString()
     }
 

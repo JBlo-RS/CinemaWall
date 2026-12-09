@@ -32,6 +32,18 @@ class Xtream(server: String, private val user: String, private val pass: String,
     fun movieUrl(id: String, ext: String?) = "$base/movie/$pathAuth/$id.${ext?.ifBlank { null } ?: "mp4"}"
     fun episodeUrl(id: String, ext: String?) = "$base/series/$pathAuth/$id.${ext?.ifBlank { null } ?: "mp4"}"
 
+    /**
+     * A film or episode link saved earlier (e.g. in Continue watching), rebuilt
+     * with the current server and login, so it still plays after the password
+     * or server address changes. Returns null if it isn't an Xtream VOD link.
+     */
+    fun refreshVodUrl(saved: String): String? {
+        val m = vodPath.find(saved) ?: return null
+        val kind = m.groupValues[1]
+        val file = m.groupValues[2]
+        return "$base/$kind/$pathAuth/$file"
+    }
+
     // ---------- account ----------
 
     data class Account(val ok: Boolean, val message: String)
@@ -68,8 +80,12 @@ class Xtream(server: String, private val user: String, private val pass: String,
 
     fun parseLive(input: InputStream, cats: Map<String, String>): List<Channel> {
         val out = ArrayList<Channel>()
+        val seen = HashSet<String>()
         forEachObject(input) { o ->
             val id = o["stream_id"] ?: return@forEachObject
+            // Some panels list the same stream twice; one copy is enough (and
+            // duplicate ids would break the on-screen lists).
+            if (!seen.add(id)) return@forEachObject
             val name = o["name"]?.trim().orEmpty().ifBlank { "Channel $id" }
             out.add(
                 Channel(
@@ -89,8 +105,10 @@ class Xtream(server: String, private val user: String, private val pass: String,
 
     fun parseVod(input: InputStream, cats: Map<String, String>): List<Vod> {
         val out = ArrayList<Vod>()
+        val seen = HashSet<String>()
         forEachObject(input) { o ->
             val id = o["stream_id"] ?: return@forEachObject
+            if (!seen.add(id)) return@forEachObject
             val name = o["name"]?.trim().orEmpty().ifBlank { "Film $id" }
             val year = o["year"]?.ifBlank { null }
                 ?: Regex("""\((\d{4})\)""").find(name)?.groupValues?.get(1)
@@ -111,8 +129,10 @@ class Xtream(server: String, private val user: String, private val pass: String,
 
     fun parseSeries(input: InputStream, cats: Map<String, String>): List<Series> {
         val out = ArrayList<Series>()
+        val seen = HashSet<String>()
         forEachObject(input) { o ->
             val id = o["series_id"] ?: return@forEachObject
+            if (!seen.add(id)) return@forEachObject
             out.add(
                 Series(
                     id = "xs:$id",
@@ -159,6 +179,8 @@ class Xtream(server: String, private val user: String, private val pass: String,
     }
 
     companion object {
+        private val vodPath = Regex("""/(movie|series)/[^/]+/[^/]+/([^/?#]+)$""")
+
         fun normalise(server: String): String {
             var s = server.trim()
             if (s.isEmpty()) return s

@@ -18,13 +18,18 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && prefs.startOnLastChannel && prefs.lastChannel.isNotBlank()) {
             nav.go(Route.PlayLive(prefs.lastChannel))
         }
-        handleRemote(intent)
+        // Not again when the activity is re-created: the instruction was already followed.
+        if (savedInstanceState == null) handleRemote(intent)
         setContent { CinemaWallRoot(nav) }
     }
 
     /** Instructions sent from the phone remote (see RemoteControl). */
     private fun handleRemote(intent: Intent?) {
         intent ?: return
+        // Only Cinema Wall itself (the phone remote) may ask for playback. The
+        // activity is exported (it is the launcher), so other apps could
+        // otherwise make it play any address.
+        if (intent.getStringExtra(EXTRA_TOKEN) != INTERNAL_TOKEN) return
         val play = intent.getStringExtra(EXTRA_PLAY_CHANNEL)
         if (!play.isNullOrBlank()) {
             nav.home()
@@ -58,6 +63,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         CinemaWallApp.instance.apps.reload()
+        // Catches up if the playlist or guide went stale while the TV was idle.
+        CinemaWallApp.instance.iptv.refreshIfStale()
     }
 
     companion object {
@@ -70,5 +77,9 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_VOD_URL = "vod_url"
         const val EXTRA_VOD_ART = "vod_art"
         const val EXTRA_VOD_SERIES = "vod_series"
+        const val EXTRA_TOKEN = "cw_token"
+
+        /** Random for each run of the app, so only intents built inside Cinema Wall carry it. */
+        val INTERNAL_TOKEN: String = java.util.UUID.randomUUID().toString()
     }
 }

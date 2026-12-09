@@ -98,7 +98,9 @@ fun Modifier.tvFocusable(
             if (onMenu != null && it.type == KeyEventType.KeyDown &&
                 it.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
             ) {
-                onMenu(); true
+                // Act once per press; a held button repeats KeyDown many times.
+                if (it.nativeKeyEvent.repeatCount == 0) onMenu()
+                true
             } else false
         }
         .graphicsLayer { scaleX = s; scaleY = s }
@@ -175,8 +177,8 @@ private fun shapePath(shape: Int, far: Boolean): Path = Path().apply {
         else poly(0f, 72f, 36f, 56f, 66f, 68f, 98f, 54f, 160f, 70f)
         1 -> {
             moveTo(0f, 90f)
-            if (far) { lineTo(0f, 62f); quadraticBezierTo(40f, 44f, 80f, 58f); quadraticBezierTo(120f, 72f, 160f, 54f) }
-            else { lineTo(0f, 74f); quadraticBezierTo(50f, 60f, 100f, 72f); quadraticBezierTo(140f, 80f, 160f, 68f) }
+            if (far) { lineTo(0f, 62f); quadraticTo(40f, 44f, 80f, 58f); quadraticTo(120f, 72f, 160f, 54f) }
+            else { lineTo(0f, 74f); quadraticTo(50f, 60f, 100f, 72f); quadraticTo(140f, 80f, 160f, 68f) }
             lineTo(160f, 90f); close()
         }
         2 -> if (far) poly(
@@ -190,7 +192,7 @@ private fun shapePath(shape: Int, far: Boolean): Path = Path().apply {
         3 -> if (far) poly(0f, 60f, 160f, 60f) else {
             moveTo(0f, 90f); lineTo(0f, 70f)
             var x = 0f
-            while (x < 160f) { quadraticBezierTo(x + 10f, 66f, x + 20f, 70f); quadraticBezierTo(x + 30f, 74f, x + 40f, 70f); x += 40f }
+            while (x < 160f) { quadraticTo(x + 10f, 66f, x + 20f, 70f); quadraticTo(x + 30f, 74f, x + 40f, 70f); x += 40f }
             lineTo(160f, 90f); close()
         }
         else -> if (far) {
@@ -201,7 +203,7 @@ private fun shapePath(shape: Int, far: Boolean): Path = Path().apply {
             while (x < 160f) { x += 8f; pts.add(x); pts.add(if (up) 44f + (x % 3f) * 3f else 66f); up = !up }
             poly(*pts.toFloatArray())
         } else {
-            moveTo(0f, 90f); lineTo(0f, 78f); quadraticBezierTo(80f, 66f, 160f, 78f); lineTo(160f, 90f); close()
+            moveTo(0f, 90f); lineTo(0f, 78f); quadraticTo(80f, 66f, 160f, 78f); lineTo(160f, 90f); close()
         }
     }
 }

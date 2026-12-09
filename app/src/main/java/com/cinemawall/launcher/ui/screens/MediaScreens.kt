@@ -22,7 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +51,8 @@ import com.cinemawall.launcher.ui.RowPad
 import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.data.Episode
 import com.cinemawall.launcher.data.Series
+import com.cinemawall.launcher.data.episodeKey
+import com.cinemawall.launcher.data.matches
 import com.cinemawall.launcher.ui.AutoFocus
 import com.cinemawall.launcher.ui.Chip
 import com.cinemawall.launcher.ui.DisplayFont
@@ -104,10 +106,12 @@ fun MoviesScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
     val cw = LocalCw.current
     val iptv by app.iptv.state.collectAsState()
-    val groups = (listOf("All") + iptv.movies.map { it.group }.filter { it.isNotBlank() }).distinct()
+    // Worked out once per library or group change, not on every remote press.
+    val groups = remember(iptv.movies) { (listOf("All") + iptv.movies.map { it.group }.filter { it.isNotBlank() }).distinct() }
     var group by remember { mutableStateOf("All") }
-    val shown = (if (group == "All") iptv.movies else iptv.movies.filter { it.group == group })
-        .sortedByDescending { it.added }
+    val shown = remember(iptv.movies, group) {
+        (if (group == "All") iptv.movies else iptv.movies.filter { it.group == group }).sortedByDescending { it.added }
+    }
     var focusedIdx by remember { mutableIntStateOf(0) }
     val featured = shown.getOrNull(focusedIdx) ?: shown.firstOrNull()
     val first = remember { FocusRequester() }
@@ -163,10 +167,11 @@ fun SeriesScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
     val cw = LocalCw.current
     val iptv by app.iptv.state.collectAsState()
-    val groups = (listOf("All") + iptv.series.map { it.group }.filter { it.isNotBlank() }).distinct()
+    val groups = remember(iptv.series) { (listOf("All") + iptv.series.map { it.group }.filter { it.isNotBlank() }).distinct() }
     var group by remember { mutableStateOf("All") }
-    val shown = (if (group == "All") iptv.series else iptv.series.filter { it.group == group })
-        .sortedByDescending { it.added }
+    val shown = remember(iptv.series, group) {
+        (if (group == "All") iptv.series else iptv.series.filter { it.group == group }).sortedByDescending { it.added }
+    }
     var focusedIdx by remember { mutableIntStateOf(0) }
     val featured = shown.getOrNull(focusedIdx) ?: shown.firstOrNull()
     val first = remember { FocusRequester() }
@@ -221,7 +226,7 @@ fun SeriesScreen(nav: Navigator) {
 }
 
 private fun episodeRoute(s: Series, e: Episode) = Route.PlayVod(
-    key = "e:${e.url}",
+    key = episodeKey(s.id, e),
     title = s.title,
     subtitle = "S${e.season} · E${e.episode}",
     url = e.url,
@@ -251,7 +256,7 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
     val allEpisodes = loaded ?: emptyList()
     val seasons = allEpisodes.map { it.season }.distinct().sorted()
     val lastUrl = prefs.lastEpisode(series.id)
-    val resumeTarget = allEpisodes.firstOrNull { it.url == lastUrl } ?: allEpisodes.firstOrNull()
+    val resumeTarget = allEpisodes.firstOrNull { it.matches(series.id, lastUrl) } ?: allEpisodes.firstOrNull()
     var seasonPick by remember { mutableStateOf<Int?>(null) }
     val season = seasonPick ?: resumeTarget?.season ?: seasons.firstOrNull() ?: 1
     val episodes = allEpisodes.filter { it.season == season }
@@ -280,7 +285,7 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
 
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Pill("Series", icon = Icons.Filled.ArrowBack) { nav.back() }
+                Pill("Series", icon = Icons.AutoMirrored.Filled.ArrowBack) { nav.back() }
                 Spacer(Modifier.weight(1f))
                 Text(clock(now), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             }
@@ -315,7 +320,8 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
             Spacer(Modifier.height(16.dp))
             LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 itemsIndexed(episodes) { _, e ->
-                    val p = progress["e:${e.url}"]
+                    // Older versions saved episodes under their address.
+                    val p = progress[episodeKey(series.id, e)] ?: progress["e:${e.url}"]
                     WideCard(
                         "E${e.episode} · ${e.title}",
                         if (p != null) "${((p.duration - p.position) / 60_000L).coerceAtLeast(0)} min left" else null,
