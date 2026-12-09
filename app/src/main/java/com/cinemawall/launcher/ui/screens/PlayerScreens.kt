@@ -2,6 +2,7 @@ package com.cinemawall.launcher.ui.screens
 
 import android.content.Context
 import android.view.KeyEvent
+import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import androidx.lifecycle.Lifecycle
@@ -37,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +71,7 @@ import androidx.media3.ui.PlayerView
 import com.cinemawall.launcher.CinemaWallApp
 import com.cinemawall.launcher.ui.RowPad
 import com.cinemawall.launcher.ui.bleed
+import com.cinemawall.launcher.data.Channel
 import com.cinemawall.launcher.data.IptvRepository
 import com.cinemawall.launcher.data.Prefs
 import com.cinemawall.launcher.ui.AutoFocus
@@ -207,8 +210,14 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
     var index by remember(list) { mutableIntStateOf(list.indexOfFirst { it.id == channelId }.coerceAtLeast(0)) }
     val channel = list.getOrNull(index)
 
-    val player = remember { buildPlayer(context).apply { playWhenReady = true } }
+    val player = remember {
+        buildPlayer(context).apply {
+            playWhenReady = true
+            setWakeMode(C.WAKE_MODE_NETWORK) // keep Wi-Fi awake for all-day viewing
+        }
+    }
     var error by remember { mutableStateOf<String?>(null) }
+    var attempts by remember { mutableIntStateOf(0) }
     var showBanner by remember { mutableStateOf(true) }
     var bannerToken by remember { mutableIntStateOf(0) }
     var showList by remember { mutableStateOf(false) }
@@ -217,27 +226,87 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
-                error = "This channel isn't playing right now (${e.errorCodeName})."
+                error = e.errorCodeName
+                // Fell too far behind a live stream: jump back to live straight away.
+                if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    player.seekToDefaultPosition()
+                    player.prepare()
+                }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) error = null
             }
         }
         player.addListener(listener)
+        app.remote.playerActive = true
         onDispose {
+            app.remote.playerActive = false
+            app.remote.publishStatusNow()
             player.removeListener(listener)
             player.release()
         }
+    }
+
+    fun load(c: Channel) {
+        player.setMediaItem(mediaItemFor(c.url))
+        player.prepare()
+        player.play()
     }
 
     LaunchedEffect(channel?.id) {
         if (channel == null) return@LaunchedEffect
         prefs.lastChannel = channel.id
         error = null
-        player.setMediaItem(mediaItemFor(channel.url))
-        player.prepare()
+        attempts = 0
+        load(channel)
         showBanner = true
         bannerToken++
+    }
+
+    // Watchdog. Every 5 seconds, check the picture is really moving. If it has
+    // stopped for any reason (error, endless buffering, frozen stream, stream
+    // ended, Wi-Fi drop), reload the channel, and keep trying with gentle
+    // spacing (15s, 20s, 30s, then every minute) until it's back. No limit.
+    LaunchedEffect(channel?.id) {
+        if (channel == null) return@LaunchedEffect
+        var lastPos = -1L
+        var badSince = 0L
+        while (true) {
+            delay(5_000)
+            val pos = player.currentPosition
+            val healthy = player.isPlaying && pos != lastPos
+            lastPos = pos
+            val t = SystemClock.elapsedRealtime()
+            if (healthy) {
+                badSince = 0L
+                if (attempts != 0) attempts = 0
+                if (error != null) error = null
+            } else if (badSince == 0L) {
+                badSince = t
+            } else {
+                val wait = when (attempts) {
+                    0 -> 15_000L
+                    1 -> 20_000L
+                    2 -> 30_000L
+                    else -> 60_000L
+                }
+                if (t - badSince >= wait) {
+                    attempts++
+                    badSince = t
+                    load(channel)
+                }
+            }
+        }
+    }
+
+    // Tell the phone remote what's on and whether it's playing.
+    LaunchedEffect(channel?.id, attempts, error) {
+        val c = channel ?: return@LaunchedEffect
+        app.remote.publishStatus(
+            "${c.number} · ${c.name}",
+            iptv.nowOn(c)?.title.orEmpty(),
+            if (attempts > 0 || error != null) "Picture lost, reconnecting (attempt ${attempts.coerceAtLeast(1)})" else "Playing",
+        )
     }
     LaunchedEffect(bannerToken) {
         delay(5000)
@@ -255,6 +324,19 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
     fun step(d: Int) {
         if (list.isEmpty()) return
         index = (index + d + list.size) % list.size
+    }
+
+    // Commands from the phone remote while this screen is open.
+    val currentChannel by rememberUpdatedState(channel)
+    val currentStep by rememberUpdatedState<(Int) -> Unit>({ d -> step(d) })
+    LaunchedEffect(Unit) {
+        app.remote.playerCommands.collect { cmd ->
+            when (cmd) {
+                "next" -> currentStep(1)
+                "prev" -> currentStep(-1)
+                "reload" -> currentChannel?.let { attempts = 0; load(it) }
+            }
+        }
     }
 
     Box(
@@ -284,13 +366,16 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
             Text("No channels yet — add a playlist in Settings.", color = Color.White, fontSize = 20.sp, modifier = Modifier.align(Alignment.Center))
         }
 
-        error?.let {
+        if (channel != null && (error != null || attempts > 0)) {
             Column(
                 Modifier.align(Alignment.Center).clip(RoundedCornerShape(18.dp)).background(Color(0xCC140D1C)).padding(28.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(it, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text("Press up or down to try another channel.", color = cw.muted, fontSize = 15.sp)
+                Text("Picture lost — reconnecting automatically", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    (if (attempts > 0) "Attempt $attempts · " else "") + "keeps trying until it's back. ▲▼ to try another channel.",
+                    color = cw.muted, fontSize = 15.sp,
+                )
             }
         }
 

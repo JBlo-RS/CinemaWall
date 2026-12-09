@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#140d1c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TV remote">
+<title>Cinema Wall remote</title>
+<style>
+  :root { --base:#140d1c; --surface:#1d1427; --surface2:#2c2138; --text2:#d8cfe0; --muted:#b9aec6; --accent:#ffb37a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--base); color:#fff; }
+  main { max-width:520px; margin:0 auto; padding:24px 18px calc(28px + env(safe-area-inset-bottom)); }
+  h1 { font-family: Georgia, "Times New Roman", serif; font-size:28px; margin:4px 0 4px; }
+  p { color:var(--text2); line-height:1.5; margin:6px 0; }
+  .card { background:var(--surface); border-radius:18px; padding:18px; margin-top:16px; }
+  .eyebrow { font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--accent); font-weight:700; }
+  .now { font-size:20px; font-weight:700; margin:6px 0 2px; }
+  .muted { color:var(--muted); font-size:14px; }
+  .state.bad { color:#ff9a9a; } .state.ok { color:#b9f2c9; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:16px; }
+  button { font:inherit; border:0; border-radius:16px; padding:18px 12px; font-size:17px; font-weight:700; color:#fff; background:var(--surface2); cursor:pointer; min-height:56px; }
+  button:active { transform:scale(.98); }
+  button.primary { background:var(--accent); color:var(--base); }
+  button.wide { grid-column:1 / -1; }
+  button.small { padding:10px 14px; min-height:44px; font-size:14px; font-weight:600; border-radius:999px; }
+  label { display:block; font-weight:600; margin:14px 0 8px; }
+  input { width:100%; padding:15px; border-radius:14px; border:1px solid #4a3b5a; background:var(--surface2); color:#fff; font-size:17px; }
+  .row { display:flex; gap:10px; margin-top:10px; }
+  .row input { flex:1; }
+  .favs { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .favs button { background:var(--surface2); }
+  .toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#fff; color:var(--base); padding:12px 18px; border-radius:999px; font-weight:700; opacity:0; transition:opacity .2s; pointer-events:none; }
+  .toast.show { opacity:1; }
+  .hidden { display:none; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cinema Wall</h1>
+
+  <!-- Pairing: shown until a code is saved on this phone -->
+  <section id="pair" class="card hidden">
+    <p>On the TV, open <b>Settings › Phone remote</b>, switch it on, and type the code shown there.</p>
+    <label for="code">Code from your TV</label>
+    <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
+    <div class="grid"><button class="primary wide" id="savecode">Connect</button></div>
+  </section>
+
+  <!-- Remote -->
+  <section id="remote" class="hidden">
+    <div class="card">
+      <div class="eyebrow">On the TV</div>
+      <div class="now" id="now">Checking…</div>
+      <div class="muted" id="prog"></div>
+      <div class="muted state" id="state"></div>
+      <div class="muted" id="age"></div>
+    </div>
+
+    <div class="grid">
+      <button id="prev">▲ Previous</button>
+      <button id="next">Next ▼</button>
+      <button class="primary wide" id="reload">⟳ Reload picture</button>
+    </div>
+
+    <div class="card">
+      <label for="q" style="margin-top:0">Go to a channel</label>
+      <div class="row">
+        <input id="q" placeholder="Name or number, e.g. Sky Sports Main Event" enterkeyhint="go">
+        <button class="small primary" id="go">Go</button>
+      </div>
+      <div id="favwrap" class="hidden">
+        <label>Favourites</label>
+        <div class="favs" id="favs"></div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <button id="home">⌂ Home screen</button>
+      <button id="refresh">Update status</button>
+    </div>
+    <p class="muted" style="margin-top:18px">Commands reach the TV in a second or two through the free ntfy.sh relay. <a href="#" id="forget">Use a different code</a></p>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  var RELAY = 'https://ntfy.sh/';
+  var $ = function (id) { return document.getElementById(id); };
+  var topic = null, pollTimer = null, lastAt = 0;
+
+  function toTopic(code) {
+    var c = String(code || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return c.length === 16 ? 'cinemawall-' + c : null;
+  }
+  function store(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
+  function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+
+  function toast(text) {
+    var t = $('toast'); t.textContent = text; t.classList.add('show');
+    clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove('show'); }, 1800);
+  }
+
+  function send(cmd, label) {
+    if (!topic) return;
+    fetch(RELAY + topic, { method: 'POST', body: cmd })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); toast(label || 'Sent'); setTimeout(poll, 3500); setTimeout(poll, 8000); })
+      .catch(function () { toast('Couldn’t reach the relay — check your signal'); });
+  }
+
+  function ago(ms) {
+    var s = Math.round((Date.now() - ms) / 1000);
+    if (s < 60) return 'just now';
+    var m = Math.round(s / 60); if (m < 60) return m + ' min ago';
+    var h = Math.round(m / 60); return h + ' h ago';
+  }
+
+  function render(st) {
+    $('now').textContent = st.now || 'Not watching live TV';
+    $('prog').textContent = st.prog || '';
+    var state = st.state || '';
+    $('state').textContent = state;
+    $('state').className = 'muted state ' + (/lost|reconnect/i.test(state) ? 'bad' : (/playing/i.test(state) ? 'ok' : ''));
+    lastAt = st.at || 0;
+    $('age').textContent = lastAt ? 'Updated ' + ago(lastAt) : '';
+    var favs = st.favs || [];
+    $('favwrap').classList.toggle('hidden', favs.length === 0);
+    var box = $('favs'); box.innerHTML = '';
+    favs.forEach(function (f) {
+      var b = document.createElement('button');
+      b.className = 'small'; b.textContent = f[1];
+      b.addEventListener('click', function () { send('id:' + f[0], 'Switching to ' + f[1]); });
+      box.appendChild(b);
+    });
+  }
+
+  function poll() {
+    if (!topic) return;
+    fetch(RELAY + topic + '-status/json?poll=1&since=12h')
+      .then(function (r) { return r.text(); })
+      .then(function (text) {
+        var lines = text.trim().split('\n'), latest = null;
+        lines.forEach(function (l) {
+          try { var o = JSON.parse(l); if (o.event === 'message') latest = o; } catch (e) {}
+        });
+        if (!latest) {
+          $('now').textContent = 'Waiting for the TV…';
+          $('state').textContent = 'Make sure the TV is on and Phone remote is switched on.';
+          return;
+        }
+        try { render(JSON.parse(latest.message)); } catch (e) {}
+      })
+      .catch(function () {});
+  }
+
+  function showRemote() {
+    $('pair').classList.add('hidden'); $('remote').classList.remove('hidden');
+    send('status', 'Connected'); poll();
+    clearInterval(pollTimer); pollTimer = setInterval(poll, 20000);
+  }
+  function showPair() {
+    clearInterval(pollTimer);
+    $('remote').classList.add('hidden'); $('pair').classList.remove('hidden');
+  }
+
+  // The TV's link carries the code after #; otherwise use the one saved on this phone.
+  var fromLink = toTopic(location.hash.slice(1));
+  if (fromLink) { store('cw_topic', fromLink); history.replaceState(null, '', location.pathname); }
+  topic = fromLink || load('cw_topic');
+  topic ? showRemote() : showPair();
+
+  $('savecode').addEventListener('click', function () {
+    var t = toTopic($('code').value);
+    if (!t) { toast('That code should be 16 letters and numbers'); return; }
+    topic = t; store('cw_topic', t); showRemote();
+  });
+  $('prev').addEventListener('click', function () { send('prev', 'Previous channel'); });
+  $('next').addEventListener('click', function () { send('next', 'Next channel'); });
+  $('reload').addEventListener('click', function () { send('reload', 'Reloading the picture'); });
+  $('home').addEventListener('click', function () { send('home', 'Going to the home screen'); });
+  $('refresh').addEventListener('click', function () { send('status', 'Asking the TV…'); });
+  function go() {
+    var q = $('q').value.trim(); if (!q) return;
+    send('play:' + q, 'Switching to ' + q); $('q').blur();
+  }
+  $('go').addEventListener('click', go);
+  $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+  $('forget').addEventListener('click', function (e) { e.preventDefault(); store('cw_topic', null); topic = null; showPair(); });
+  setInterval(function () { if (lastAt) $('age').textContent = 'Updated ' + ago(lastAt); }, 30000);
+})();
+</script>
+</body>
+</html>

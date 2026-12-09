@@ -31,6 +31,9 @@ class Prefs(context: Context) {
     var startOnLastChannel by boolPref("start_last_channel", false)
     var hideNoGuide by boolPref("hide_no_guide", false)
     var homeOverride by boolPref("home_override", true)
+    /** Phone remote through the ntfy.sh relay (off until switched on). */
+    var remoteEnabled by boolPref("remote_enabled", false)
+    var remoteTopic by stringPref("remote_topic", "")
     var lastRefresh by longPref("last_refresh", 0L)
 
     /** Only show live channels whose group or name contains one of these words (e.g. "UK"). */

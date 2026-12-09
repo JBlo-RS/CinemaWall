@@ -4,6 +4,7 @@ import android.app.Application
 import com.cinemawall.launcher.data.AppRepository
 import com.cinemawall.launcher.data.IptvRepository
 import com.cinemawall.launcher.data.Prefs
+import com.cinemawall.launcher.data.RemoteControl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +16,8 @@ class CinemaWallApp : Application() {
         private set
     lateinit var apps: AppRepository
         private set
+    lateinit var remote: RemoteControl
+        private set
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -24,8 +27,10 @@ class CinemaWallApp : Application() {
         prefs = Prefs(this)
         iptv = IptvRepository(this, prefs, scope)
         apps = AppRepository(this, scope)
+        remote = RemoteControl(this, prefs, iptv, scope)
         iptv.start()
         apps.reload()
+        remote.start()
     }
 
     companion object {

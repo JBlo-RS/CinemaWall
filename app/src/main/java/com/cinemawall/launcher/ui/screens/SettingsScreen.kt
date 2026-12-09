@@ -56,6 +56,7 @@ import com.cinemawall.launcher.BuildConfig
 import com.cinemawall.launcher.CinemaWallApp
 import com.cinemawall.launcher.data.ChannelFilter
 import com.cinemawall.launcher.data.PhoneSetupServer
+import com.cinemawall.launcher.data.RemoteControl
 import com.cinemawall.launcher.service.HomeButtonService
 import com.cinemawall.launcher.ui.AutoFocus
 import com.cinemawall.launcher.ui.Chip
@@ -71,7 +72,7 @@ import com.cinemawall.launcher.ui.tvFocusable
 import kotlinx.coroutines.delay
 
 private enum class Section(val label: String) {
-    Live("Live TV & guide"), Groups("Channel groups"), Home("Home screen"), HomeButton("Home button"), Apps("Apps"), About("About")
+    Live("Live TV & guide"), Groups("Channel groups"), Home("Home screen"), HomeButton("Home button"), Remote("Phone remote"), Apps("Apps"), About("About")
 }
 
 @Composable
@@ -127,6 +128,7 @@ fun SettingsScreen(nav: Navigator) {
                     Section.Groups -> GroupSettings()
                     Section.Home -> HomeSettings()
                     Section.HomeButton -> HomeButtonSettings()
+                    Section.Remote -> RemoteSettings()
                     Section.Apps -> AppsSettings()
                     Section.About -> AboutSettings()
                 }
@@ -516,6 +518,43 @@ private fun HomeButtonSettings() {
         }
     }
     ToggleRow("Open Cinema Wall when Home is pressed", prefs.homeOverride) { prefs.homeOverride = it }
+}
+
+@Composable
+private fun RemoteSettings() {
+    val app = CinemaWallApp.instance
+    val prefs = app.prefs
+    val cw = LocalCw.current
+    val connected by app.remote.connected.collectAsState()
+    Heading(
+        "Phone remote",
+        "Change the channel, reload the picture or check what's on from your phone — at home or anywhere else.",
+    )
+    ToggleRow("Allow my phone to control the TV from anywhere", prefs.remoteEnabled) {
+        prefs.remoteEnabled = it
+        if (it) app.remote.start() else app.remote.stop()
+    }
+    if (prefs.remoteEnabled) {
+        Card {
+            Text(
+                if (connected) "✓  Ready — listening for your phone" else "Connecting…",
+                color = if (connected) Color(0xFFB9F2C9) else Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+            )
+            Text("On your phone, open:", color = cw.text2, fontSize = 15.sp)
+            Text(RemoteControl.PAGE, color = cw.accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("and enter this code:", color = cw.text2, fontSize = 15.sp)
+            Text(app.remote.code, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text(
+                "Save the page to your phone's home screen. Anyone with the code can change your channel, " +
+                    "so keep it private. Commands go through the free ntfy.sh relay.",
+                color = cw.muted, fontSize = 13.sp,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Pill("Make a new code") { app.remote.newCode() }
+        }
+        Text("A new code stops any phone using the old one.", color = cw.muted, fontSize = 13.sp)
+    }
 }
 
 @Composable

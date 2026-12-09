@@ -18,7 +18,20 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && prefs.startOnLastChannel && prefs.lastChannel.isNotBlank()) {
             nav.go(Route.PlayLive(prefs.lastChannel))
         }
+        handleRemote(intent)
         setContent { CinemaWallRoot(nav) }
+    }
+
+    /** Instructions sent from the phone remote (see RemoteControl). */
+    private fun handleRemote(intent: Intent?) {
+        intent ?: return
+        val play = intent.getStringExtra(EXTRA_PLAY_CHANNEL)
+        if (!play.isNullOrBlank()) {
+            nav.home()
+            nav.go(Route.PlayLive(play))
+        } else if (intent.getBooleanExtra(EXTRA_GO_HOME, false)) {
+            nav.home()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -27,6 +40,7 @@ class MainActivity : ComponentActivity() {
         if (intent.hasCategory(Intent.CATEGORY_HOME) || intent.getBooleanExtra(EXTRA_FROM_HOME_BUTTON, false)) {
             nav.home()
         }
+        handleRemote(intent)
     }
 
     override fun onResume() {
@@ -36,5 +50,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_FROM_HOME_BUTTON = "from_home_button"
+        const val EXTRA_PLAY_CHANNEL = "play_channel"
+        const val EXTRA_GO_HOME = "go_home"
     }
 }
