@@ -24,6 +24,18 @@ class CinemaWallApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // Keep the details of a crash so they can be read in Settings › About.
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val time = java.text.SimpleDateFormat("d MMM yyyy HH:mm:ss", java.util.Locale.UK).format(java.util.Date())
+                java.io.File(filesDir, CRASH_FILE).writeText(
+                    "Cinema Wall ${BuildConfig.VERSION_NAME} crashed on $time\n\n" + android.util.Log.getStackTraceString(error)
+                )
+            } catch (_: Exception) {
+            }
+            previous?.uncaughtException(thread, error)
+        }
         prefs = Prefs(this)
         iptv = IptvRepository(this, prefs, scope)
         apps = AppRepository(this, scope)
@@ -34,6 +46,7 @@ class CinemaWallApp : Application() {
     }
 
     companion object {
+        const val CRASH_FILE = "last_crash.txt"
         lateinit var instance: CinemaWallApp
             private set
     }

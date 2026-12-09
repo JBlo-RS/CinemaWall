@@ -602,4 +602,24 @@ private fun AboutSettings() {
             color = cw.text2, fontSize = 15.sp, lineHeight = 22.sp,
         )
     }
+
+    val context = LocalContext.current
+    val crashFile = remember { java.io.File(context.filesDir, CinemaWallApp.CRASH_FILE) }
+    var crash by remember { mutableStateOf(if (crashFile.exists()) crashFile.readText() else null) }
+    crash?.let { text ->
+        Card {
+            Text("Last crash", color = Color(0xFFFF9A9A), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Take a photo of this and send it over so the cause can be fixed.",
+                color = cw.text2, fontSize = 14.sp,
+            )
+            Text(
+                text.lines().filter { it.isNotBlank() }.take(22).joinToString("\n"),
+                color = cw.text2, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Pill("Clear crash report") { crashFile.delete(); crash = null }
+        }
+    }
 }

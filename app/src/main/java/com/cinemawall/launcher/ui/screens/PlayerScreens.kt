@@ -64,6 +64,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -98,7 +99,10 @@ fun buildPlayer(context: Context): ExoPlayer {
         .setAllowCrossProtocolRedirects(true)
         .setConnectTimeoutMs(15_000)
         .setReadTimeoutMs(20_000)
-    return ExoPlayer.Builder(context)
+    // If the main hardware decoder can't handle a stream, try the next one
+    // instead of stuttering or failing.
+    val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+    return ExoPlayer.Builder(context, renderers)
         .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
         .build()
 }
@@ -235,7 +239,7 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
                 }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) error = null
+                if (isPlaying) { error = null; attempts = 0 }
             }
         }
         player.addListener(listener)
@@ -249,6 +253,7 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
     }
 
     fun load(c: Channel) {
+        error = null
         player.setMediaItem(mediaItemFor(c.url))
         player.prepare()
         player.play()
@@ -264,36 +269,32 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
         bannerToken++
     }
 
-    // Watchdog. Every 5 seconds, check the picture is really moving. If it has
-    // stopped for any reason (error, endless buffering, frozen stream, stream
-    // ended, Wi-Fi drop), reload the channel, and keep trying with gentle
-    // spacing (15s, 20s, 30s, then every minute) until it's back. No limit.
+    // Reconnect only when playback has actually failed: the player reported
+    // an error, or the live stream ended. Slow or jerky pictures are left
+    // alone. Retries after 5s, 10s, 20s, 30s, then every minute, with no limit.
     LaunchedEffect(channel?.id) {
         if (channel == null) return@LaunchedEffect
-        var lastPos = -1L
-        var badSince = 0L
+        var failedSince = 0L
         while (true) {
-            delay(5_000)
-            val pos = player.currentPosition
-            val healthy = player.isPlaying && pos != lastPos
-            lastPos = pos
+            delay(2_000)
+            val failed = error != null || player.playbackState == Player.STATE_ENDED ||
+                (player.playbackState == Player.STATE_IDLE && player.playerError != null)
             val t = SystemClock.elapsedRealtime()
-            if (healthy) {
-                badSince = 0L
-                if (attempts != 0) attempts = 0
-                if (error != null) error = null
-            } else if (badSince == 0L) {
-                badSince = t
+            if (!failed) {
+                failedSince = 0L
+            } else if (failedSince == 0L) {
+                failedSince = t
             } else {
                 val wait = when (attempts) {
-                    0 -> 15_000L
-                    1 -> 20_000L
-                    2 -> 30_000L
+                    0 -> 5_000L
+                    1 -> 10_000L
+                    2 -> 20_000L
+                    3 -> 30_000L
                     else -> 60_000L
                 }
-                if (t - badSince >= wait) {
+                if (t - failedSince >= wait) {
                     attempts++
-                    badSince = t
+                    failedSince = 0L
                     load(channel)
                 }
             }
@@ -499,6 +500,8 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
     val cw = LocalCw.current
     val player = remember { buildPlayer(context).apply { playWhenReady = true } }
     var error by remember { mutableStateOf<String?>(null) }
+    var retries by remember { mutableIntStateOf(0) }
+    var retryToken by remember { mutableIntStateOf(0) }
 
     fun save() {
         val dur = player.duration.let { if (it == C.TIME_UNSET || it < 0) 0L else it }
@@ -514,7 +517,11 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
-                error = "This title won't play right now (${e.errorCodeName})."
+                error = e.errorCodeName
+                retryToken++
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) { error = null; retries = 0 }
             }
         }
         player.addListener(listener)
@@ -526,6 +533,13 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
             player.removeListener(listener)
             player.release()
         }
+    }
+    // After an error, try again from the same point (up to 5 times).
+    LaunchedEffect(retryToken) {
+        if (retryToken == 0 || retries >= 5) return@LaunchedEffect
+        delay(3_000L * (retries + 1))
+        retries++
+        player.prepare() // carries on from the current position
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -541,8 +555,14 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
                 Modifier.align(Alignment.Center).clip(RoundedCornerShape(18.dp)).background(Color(0xCC140D1C)).padding(28.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(it, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text("Press Back to return.", color = cw.muted, fontSize = 15.sp)
+                Text(
+                    if (retries < 5) "Playback problem — trying again ($it)" else "This title won't play right now ($it)",
+                    color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    if (retries < 5) "Attempt ${retries + 1} of 5 · carries on where it stopped" else "Press Back to return.",
+                    color = cw.muted, fontSize = 15.sp,
+                )
             }
         }
     }
