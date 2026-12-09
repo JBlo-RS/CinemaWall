@@ -5,35 +5,49 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#140d1c">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="TV remote">
 <title>Cinema Wall remote</title>
 <style>
   :root { --base:#140d1c; --surface:#1d1427; --surface2:#2c2138; --text2:#d8cfe0; --muted:#b9aec6; --accent:#ffb37a; }
   * { box-sizing: border-box; }
   body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--base); color:#fff; }
-  main { max-width:520px; margin:0 auto; padding:24px 18px calc(28px + env(safe-area-inset-bottom)); }
-  h1 { font-family: Georgia, "Times New Roman", serif; font-size:28px; margin:4px 0 4px; }
+  main { max-width:560px; margin:0 auto; padding:18px 16px calc(96px + env(safe-area-inset-bottom)); }
+  h1 { font-family: Georgia, "Times New Roman", serif; font-size:26px; margin:4px 0 10px; }
+  h2 { font-size:18px; margin:0; }
   p { color:var(--text2); line-height:1.5; margin:6px 0; }
-  .card { background:var(--surface); border-radius:18px; padding:18px; margin-top:16px; }
+  .card { background:var(--surface); border-radius:18px; padding:16px; margin-top:14px; }
   .eyebrow { font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--accent); font-weight:700; }
-  .now { font-size:20px; font-weight:700; margin:6px 0 2px; }
+  .now { font-size:19px; font-weight:700; margin:6px 0 2px; }
   .muted { color:var(--muted); font-size:14px; }
   .state.bad { color:#ff9a9a; } .state.ok { color:#b9f2c9; }
-  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:16px; }
-  button { font:inherit; border:0; border-radius:16px; padding:18px 12px; font-size:17px; font-weight:700; color:#fff; background:var(--surface2); cursor:pointer; min-height:56px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:14px; }
+  button { font:inherit; border:0; border-radius:16px; padding:16px 12px; font-size:17px; font-weight:700; color:#fff; background:var(--surface2); cursor:pointer; min-height:52px; }
   button:active { transform:scale(.98); }
   button.primary { background:var(--accent); color:var(--base); }
   button.wide { grid-column:1 / -1; }
   button.small { padding:10px 14px; min-height:44px; font-size:14px; font-weight:600; border-radius:999px; }
-  label { display:block; font-weight:600; margin:14px 0 8px; }
-  input { width:100%; padding:15px; border-radius:14px; border:1px solid #4a3b5a; background:var(--surface2); color:#fff; font-size:17px; }
-  .row { display:flex; gap:10px; margin-top:10px; }
+  button.link { background:none; color:var(--accent); padding:8px 0; min-height:0; font-size:15px; }
+  label { display:block; font-weight:600; margin:12px 0 8px; }
+  input, select { width:100%; padding:14px; border-radius:14px; border:1px solid #4a3b5a; background:var(--surface2); color:#fff; font-size:16px; }
+  .row { display:flex; gap:10px; margin-top:10px; align-items:center; }
   .row input { flex:1; }
   .favs { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
-  .favs button { background:var(--surface2); }
-  .toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#fff; color:var(--base); padding:12px 18px; border-radius:999px; font-weight:700; opacity:0; transition:opacity .2s; pointer-events:none; }
+  .list { margin-top:12px; display:flex; flex-direction:column; gap:8px; }
+  .item { display:block; width:100%; text-align:left; background:var(--surface); border-radius:14px; padding:13px 14px; font-weight:400; min-height:0; }
+  .item .t { font-weight:700; font-size:16px; }
+  .item .s { color:var(--muted); font-size:13px; margin-top:3px; }
+  .item .nowline { color:var(--text2); font-size:14px; margin-top:4px; }
+  .bar { height:3px; background:#4a3b5a; border-radius:3px; margin-top:8px; overflow:hidden; }
+  .bar i { display:block; height:3px; background:var(--accent); }
+  .empty { color:var(--muted); text-align:center; padding:22px 8px; }
+  .tabs { position:fixed; left:0; right:0; bottom:0; display:flex; background:#0f0a15; border-top:1px solid #2c2138; padding:6px 8px calc(6px + env(safe-area-inset-bottom)); z-index:5; }
+  .tabs button { flex:1; background:none; border-radius:12px; padding:10px 4px; font-size:13px; font-weight:600; color:var(--muted); min-height:52px; }
+  .tabs button .ic { display:block; font-size:20px; line-height:1.1; }
+  .tabs button.on { color:var(--accent); background:#1d1427; }
+  .toast { position:fixed; left:50%; bottom:calc(84px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#fff; color:var(--base); padding:12px 18px; border-radius:999px; font-weight:700; opacity:0; transition:opacity .2s; pointer-events:none; z-index:9; max-width:90vw; text-align:center; }
   .toast.show { opacity:1; }
-  .hidden { display:none; }
+  .hidden { display:none !important; }
   a { color:var(--accent); }
 </style>
 </head>
@@ -41,7 +55,7 @@
 <main>
   <h1>Cinema Wall</h1>
 
-  <!-- Pairing: shown until a code is saved on this phone -->
+  <!-- Pairing -->
   <section id="pair" class="card hidden">
     <p>On the TV, open <b>Settings › Phone remote</b>, switch it on, and type the code shown there.</p>
     <label for="code">Code from your TV</label>
@@ -49,9 +63,9 @@
     <div class="grid"><button class="primary wide" id="savecode">Connect</button></div>
   </section>
 
-  <!-- Remote -->
-  <section id="remote" class="hidden">
-    <div class="card">
+  <div id="app" class="hidden">
+    <!-- What's on, shown on every tab -->
+    <div class="card" id="statuscard" style="margin-top:0">
       <div class="eyebrow">On the TV</div>
       <div class="now" id="now">Checking…</div>
       <div class="muted" id="prog"></div>
@@ -59,65 +73,161 @@
       <div class="muted" id="age"></div>
     </div>
 
-    <div class="grid">
-      <button id="prev">▲ Previous</button>
-      <button id="next">Next ▼</button>
-      <button class="primary wide" id="reload">⟳ Reload picture</button>
-    </div>
-
-    <div class="card">
-      <label for="q" style="margin-top:0">Go to a channel</label>
-      <div class="row">
-        <input id="q" placeholder="Name or number, e.g. Sky Sports Main Event" enterkeyhint="go">
-        <button class="small primary" id="go">Go</button>
+    <!-- Remote -->
+    <section id="tab-remote">
+      <div class="grid">
+        <button id="prev">▲ Previous</button>
+        <button id="next">Next ▼</button>
+        <button class="primary wide" id="reload">⟳ Reload picture</button>
       </div>
-      <div id="favwrap" class="hidden">
-        <label>Favourites</label>
-        <div class="favs" id="favs"></div>
+      <div class="card">
+        <label for="q" style="margin-top:0">Go to a channel</label>
+        <div class="row">
+          <input id="q" placeholder="Name or number" enterkeyhint="go">
+          <button class="small primary" id="go">Go</button>
+        </div>
+        <div id="favwrap" class="hidden">
+          <label>Favourites</label>
+          <div class="favs" id="favs"></div>
+        </div>
       </div>
-    </div>
+      <div class="grid">
+        <button id="home">⌂ Home screen</button>
+        <button id="refresh">Update status</button>
+      </div>
+      <p class="muted" style="margin-top:16px">Commands reach the TV in a second or two through the free ntfy.sh relay. <a href="#" id="forget">Use a different code</a></p>
+    </section>
 
-    <div class="grid">
-      <button id="home">⌂ Home screen</button>
-      <button id="refresh">Update status</button>
-    </div>
-    <p class="muted" style="margin-top:18px">Commands reach the TV in a second or two through the free ntfy.sh relay. <a href="#" id="forget">Use a different code</a></p>
-  </section>
+    <!-- TV guide -->
+    <section id="tab-guide" class="hidden">
+      <div class="card">
+        <label for="group" style="margin-top:0">Channel group</label>
+        <select id="group"></select>
+      </div>
+      <div class="list" id="guidelist"></div>
+      <div class="grid"><button class="wide hidden" id="guidemore">Show more</button></div>
+    </section>
+
+    <!-- Films -->
+    <section id="tab-films" class="hidden">
+      <div class="card">
+        <div class="row" style="margin-top:0">
+          <input id="fq" placeholder="Search films" enterkeyhint="search">
+          <button class="small primary" id="fgo">Search</button>
+        </div>
+        <label for="fcat">Category</label>
+        <select id="fcat"><option value="">All categories</option></select>
+      </div>
+      <div class="list" id="filmlist"></div>
+      <div class="grid"><button class="wide hidden" id="filmmore">Show more</button></div>
+    </section>
+
+    <!-- Series -->
+    <section id="tab-series" class="hidden">
+      <div id="serieslistview">
+        <div class="card">
+          <div class="row" style="margin-top:0">
+            <input id="sq" placeholder="Search series" enterkeyhint="search">
+            <button class="small primary" id="sgo">Search</button>
+          </div>
+          <label for="scat">Category</label>
+          <select id="scat"><option value="">All categories</option></select>
+        </div>
+        <div class="list" id="serieslist"></div>
+        <div class="grid"><button class="wide hidden" id="seriesmore">Show more</button></div>
+      </div>
+      <div id="episodeview" class="hidden">
+        <div class="card">
+          <button class="link" id="epback">‹ All series</button>
+          <h2 id="eptitle"></h2>
+          <label for="season">Season</label>
+          <select id="season"></select>
+        </div>
+        <div class="list" id="eplist"></div>
+        <div class="grid"><button class="wide hidden" id="epmore">Show more</button></div>
+      </div>
+    </section>
+  </div>
 </main>
+
+<nav class="tabs hidden" id="tabs">
+  <button data-tab="remote" class="on"><span class="ic">◉</span>Remote</button>
+  <button data-tab="guide"><span class="ic">▤</span>TV guide</button>
+  <button data-tab="films"><span class="ic">▶</span>Films</button>
+  <button data-tab="series"><span class="ic">❏</span>Series</button>
+</nav>
 <div class="toast" id="toast"></div>
 
 <script>
 (function () {
   var RELAY = 'https://ntfy.sh/';
   var $ = function (id) { return document.getElementById(id); };
-  var topic = null, pollTimer = null, lastAt = 0;
+  var topic = null, pollTimer = null, lastAt = 0, events = null;
+  var pending = {}, loaded = {};
 
+  // ---------- helpers ----------
   function toTopic(code) {
     var c = String(code || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     return c.length === 16 ? 'cinemawall-' + c : null;
   }
   function store(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
   function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-
   function toast(text) {
     var t = $('toast'); t.textContent = text; t.classList.add('show');
-    clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove('show'); }, 1800);
+    clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove('show'); }, 2000);
   }
-
-  function send(cmd, label) {
-    if (!topic) return;
-    fetch(RELAY + topic, { method: 'POST', body: cmd })
-      .then(function (r) { if (!r.ok) throw new Error(r.status); toast(label || 'Sent'); setTimeout(poll, 3500); setTimeout(poll, 8000); })
-      .catch(function () { toast('Couldn’t reach the relay — check your signal'); });
-  }
-
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function ago(ms) {
     var s = Math.round((Date.now() - ms) / 1000);
     if (s < 60) return 'just now';
     var m = Math.round(s / 60); if (m < 60) return m + ' min ago';
-    var h = Math.round(m / 60); return h + ' h ago';
+    return Math.round(m / 60) + ' h ago';
   }
 
+  // ---------- talking to the TV ----------
+  function send(cmd, label) {
+    if (!topic) return Promise.reject();
+    return fetch(RELAY + topic, { method: 'POST', body: cmd })
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        if (label) toast(label);
+        setTimeout(poll, 3500); setTimeout(poll, 8000);
+      })
+      .catch(function () { toast('Couldn’t reach the relay — check your signal'); });
+  }
+
+  // Ask the TV for a list; its answer arrives on the "-reply" topic.
+  function ask(obj) {
+    var rq = Math.random().toString(36).slice(2, 10);
+    obj.rq = rq;
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { delete pending[rq]; reject(new Error('timeout')); }, 15000);
+      pending[rq] = function (data) { clearTimeout(timer); delete pending[rq]; resolve(data); };
+      fetch(RELAY + topic, { method: 'POST', body: JSON.stringify(obj) }).catch(function () {
+        clearTimeout(timer); delete pending[rq]; reject(new Error('relay'));
+      });
+    });
+  }
+
+  function listen() {
+    if (events) events.close();
+    events = new EventSource(RELAY + topic + '-reply/sse');
+    events.onmessage = function (e) {
+      try {
+        var o = JSON.parse(e.data);
+        if (o.event && o.event !== 'message') return;
+        var data = JSON.parse(o.message);
+        if (data.rq && pending[data.rq]) pending[data.rq](data);
+      } catch (err) {}
+    };
+  }
+
+  function failed(box) {
+    box.innerHTML = '';
+    box.appendChild(el('div', 'empty', 'The TV didn’t answer. Check it’s on, Cinema Wall is open and Phone remote is switched on.'));
+  }
+
+  // ---------- status ----------
   function render(st) {
     $('now').textContent = st.now || 'Not watching live TV';
     $('prog').textContent = st.prog || '';
@@ -130,20 +240,18 @@
     $('favwrap').classList.toggle('hidden', favs.length === 0);
     var box = $('favs'); box.innerHTML = '';
     favs.forEach(function (f) {
-      var b = document.createElement('button');
-      b.className = 'small'; b.textContent = f[1];
+      var b = el('button', 'small', f[1]);
       b.addEventListener('click', function () { send('id:' + f[0], 'Switching to ' + f[1]); });
       box.appendChild(b);
     });
   }
-
   function poll() {
     if (!topic) return;
     fetch(RELAY + topic + '-status/json?poll=1&since=12h')
       .then(function (r) { return r.text(); })
       .then(function (text) {
-        var lines = text.trim().split('\n'), latest = null;
-        lines.forEach(function (l) {
+        var latest = null;
+        text.trim().split('\n').forEach(function (l) {
           try { var o = JSON.parse(l); if (o.event === 'message') latest = o; } catch (e) {}
         });
         if (!latest) {
@@ -156,40 +264,171 @@
       .catch(function () {});
   }
 
-  function showRemote() {
-    $('pair').classList.add('hidden'); $('remote').classList.remove('hidden');
-    send('status', 'Connected'); poll();
-    clearInterval(pollTimer); pollTimer = setInterval(poll, 20000);
-  }
-  function showPair() {
-    clearInterval(pollTimer);
-    $('remote').classList.add('hidden'); $('pair').classList.remove('hidden');
+  // ---------- lists ----------
+  function fillSelect(sel, items, first) {
+    var keep = sel.value;
+    sel.innerHTML = '';
+    if (first) { var o0 = el('option', null, first); o0.value = ''; sel.appendChild(o0); }
+    items.forEach(function (g) { var o = el('option', null, g); o.value = g; sel.appendChild(o); });
+    if (keep) sel.value = keep;
   }
 
-  // The TV's link carries the code after #; otherwise use the one saved on this phone.
+  // Generic paged list: req builds the request, row turns an item into a button.
+  function pager(listBox, moreBtn, req, row) {
+    var next = 0, busy = false;
+    function fetchPage(reset) {
+      if (busy) return; busy = true;
+      if (reset) { next = 0; listBox.innerHTML = ''; listBox.appendChild(el('div', 'empty', 'Asking the TV…')); }
+      var r = req(); r.from = next;
+      ask(r).then(function (data) {
+        if (reset || listBox.querySelector('.empty')) listBox.innerHTML = '';
+        (data.items || []).forEach(function (it) { listBox.appendChild(row(it, data)); });
+        if (!listBox.children.length) listBox.appendChild(el('div', 'empty', 'Nothing here.'));
+        next = data.next; moreBtn.classList.toggle('hidden', !(next > 0));
+      }).catch(function () { failed(listBox); moreBtn.classList.add('hidden'); })
+        .then(function () { busy = false; });
+    }
+    moreBtn.addEventListener('click', function () { fetchPage(false); });
+    return fetchPage;
+  }
+
+  function itemButton(title, sub, extra) {
+    var b = el('button', 'item');
+    b.appendChild(el('div', 't', title));
+    if (extra) b.appendChild(extra);
+    if (sub) b.appendChild(el('div', 's', sub));
+    return b;
+  }
+
+  // TV guide
+  var guidePage = pager($('guidelist'), $('guidemore'),
+    function () { return { cmd: 'guide', group: $('group').value }; },
+    function (c) {
+      var extra = el('div');
+      if (c.now) extra.appendChild(el('div', 'nowline', c.now + (c.t ? '  ·  ' + c.t : '')));
+      if (c.pc >= 0) { var bar = el('div', 'bar'); var i = el('i'); i.style.width = c.pc + '%'; bar.appendChild(i); extra.appendChild(bar); }
+      var b = itemButton(c.n + ' · ' + c.name, c.next ? 'Next: ' + c.next : '', extra);
+      b.addEventListener('click', function () { send('id:' + c.id, 'Switching to ' + c.name); });
+      return b;
+    });
+  $('group').addEventListener('change', function () { store('cw_group', $('group').value); guidePage(true); });
+
+  // Films
+  var filmPage = pager($('filmlist'), $('filmmore'),
+    function () { return { cmd: 'movies', q: $('fq').value.trim(), cat: $('fcat').value }; },
+    function (m) {
+      var b = itemButton(m.title, m.sub);
+      b.addEventListener('click', function () { ask({ cmd: 'playmovie', id: m.id }).catch(function () {}); toast('Playing ' + m.title + ' on the TV'); setTimeout(poll, 4000); });
+      return b;
+    });
+  $('fgo').addEventListener('click', function () { $('fq').blur(); filmPage(true); });
+  $('fq').addEventListener('keydown', function (e) { if (e.key === 'Enter') { $('fq').blur(); filmPage(true); } });
+  $('fcat').addEventListener('change', function () { filmPage(true); });
+
+  // Series and episodes
+  var currentSeries = null;
+  var seriesPage = pager($('serieslist'), $('seriesmore'),
+    function () { return { cmd: 'series', q: $('sq').value.trim(), cat: $('scat').value }; },
+    function (s) {
+      var b = itemButton(s.title, s.sub);
+      b.addEventListener('click', function () { openSeries(s); });
+      return b;
+    });
+  $('sgo').addEventListener('click', function () { $('sq').blur(); seriesPage(true); });
+  $('sq').addEventListener('keydown', function (e) { if (e.key === 'Enter') { $('sq').blur(); seriesPage(true); } });
+  $('scat').addEventListener('change', function () { seriesPage(true); });
+
+  var epPage = pager($('eplist'), $('epmore'),
+    function () { var r = { cmd: 'episodes', id: currentSeries.id }; if ($('season').value) r.season = +$('season').value; return r; },
+    function (e, data) {
+      if (data.seasons) {
+        var sel = $('season'), want = String(data.season);
+        if (sel.options.length !== data.seasons.length) {
+          sel.innerHTML = '';
+          data.seasons.forEach(function (n) { var o = el('option', null, 'Season ' + n); o.value = n; sel.appendChild(o); });
+        }
+        sel.value = want;
+      }
+      var b = itemButton(e.t, '');
+      b.addEventListener('click', function () { ask({ cmd: 'playep', id: currentSeries.id, i: e.i }).catch(function () {}); toast('Playing on the TV'); });
+      return b;
+    });
+  function openSeries(s) {
+    currentSeries = s;
+    $('eptitle').textContent = s.title;
+    $('season').innerHTML = '';
+    $('serieslistview').classList.add('hidden'); $('episodeview').classList.remove('hidden');
+    window.scrollTo(0, 0);
+    epPage(true);
+  }
+  $('season').addEventListener('change', function () { epPage(true); });
+  $('epback').addEventListener('click', function () {
+    $('episodeview').classList.add('hidden'); $('serieslistview').classList.remove('hidden');
+  });
+
+  // ---------- tabs ----------
+  function showTab(name) {
+    ['remote', 'guide', 'films', 'series'].forEach(function (t) {
+      $('tab-' + t).classList.toggle('hidden', t !== name);
+    });
+    document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === name); });
+    window.scrollTo(0, 0);
+    if (loaded[name]) return;
+    loaded[name] = true;
+    if (name === 'guide') {
+      ask({ cmd: 'groups' }).then(function (d) {
+        fillSelect($('group'), d.items || []);
+        var saved = load('cw_group'); if (saved) $('group').value = saved;
+        guidePage(true);
+      }).catch(function () { loaded.guide = false; failed($('guidelist')); });
+    } else if (name === 'films') {
+      ask({ cmd: 'moviecats' }).then(function (d) { fillSelect($('fcat'), d.items || [], 'All categories'); }).catch(function () {});
+      filmPage(true);
+    } else if (name === 'series') {
+      ask({ cmd: 'seriescats' }).then(function (d) { fillSelect($('scat'), d.items || [], 'All categories'); }).catch(function () {});
+      seriesPage(true);
+    }
+  }
+  document.querySelectorAll('#tabs button').forEach(function (b) {
+    b.addEventListener('click', function () { showTab(b.dataset.tab); });
+  });
+
+  // ---------- start ----------
+  function showApp() {
+    $('pair').classList.add('hidden'); $('app').classList.remove('hidden'); $('tabs').classList.remove('hidden');
+    loaded = {};
+    listen();
+    send('status'); poll();
+    clearInterval(pollTimer); pollTimer = setInterval(poll, 20000);
+    showTab('remote');
+  }
+  function showPair() {
+    clearInterval(pollTimer); if (events) events.close();
+    $('app').classList.add('hidden'); $('tabs').classList.add('hidden'); $('pair').classList.remove('hidden');
+  }
+
   var fromLink = toTopic(location.hash.slice(1));
   if (fromLink) { store('cw_topic', fromLink); history.replaceState(null, '', location.pathname); }
   topic = fromLink || load('cw_topic');
-  topic ? showRemote() : showPair();
+  topic ? showApp() : showPair();
 
   $('savecode').addEventListener('click', function () {
     var t = toTopic($('code').value);
     if (!t) { toast('That code should be 16 letters and numbers'); return; }
-    topic = t; store('cw_topic', t); showRemote();
+    topic = t; store('cw_topic', t); showApp();
   });
   $('prev').addEventListener('click', function () { send('prev', 'Previous channel'); });
   $('next').addEventListener('click', function () { send('next', 'Next channel'); });
   $('reload').addEventListener('click', function () { send('reload', 'Reloading the picture'); });
   $('home').addEventListener('click', function () { send('home', 'Going to the home screen'); });
   $('refresh').addEventListener('click', function () { send('status', 'Asking the TV…'); });
-  function go() {
-    var q = $('q').value.trim(); if (!q) return;
-    send('play:' + q, 'Switching to ' + q); $('q').blur();
-  }
+  function go() { var q = $('q').value.trim(); if (!q) return; send('play:' + q, 'Switching to ' + q); $('q').blur(); }
   $('go').addEventListener('click', go);
   $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
   $('forget').addEventListener('click', function (e) { e.preventDefault(); store('cw_topic', null); topic = null; showPair(); });
   setInterval(function () { if (lastAt) $('age').textContent = 'Updated ' + ago(lastAt); }, 30000);
+  // Reconnect the answer channel when the phone wakes the page up again.
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && topic) { listen(); poll(); } });
 })();
 </script>
 </body>

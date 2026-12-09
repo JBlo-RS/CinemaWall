@@ -127,6 +127,10 @@ class RemoteControl(
     }
 
     private fun handle(cmd: String) {
+        if (cmd.startsWith("{")) {
+            try { handleRequest(JSONObject(cmd)) } catch (_: Exception) {}
+            return
+        }
         val lower = cmd.lowercase()
         when {
             lower == "next" || lower == "prev" ->
@@ -163,6 +167,150 @@ class RemoteControl(
     private fun play(channelId: String) {
         if (channelId.isBlank()) return
         open(Intent().putExtra(MainActivity.EXTRA_PLAY_CHANNEL, channelId))
+    }
+
+    // ---------- browsing from the phone (guide, films, series) ----------
+
+    /**
+     * A request from the phone page: {"rq": id, "cmd": …}. The answer goes to the
+     * "-reply" topic as one small message (the relay allows 4 KB), so long lists
+     * come a page at a time with a "next" position.
+     */
+    private fun handleRequest(o: JSONObject) {
+        val rq = o.optString("rq")
+        val s = iptv.state.value
+        val from = o.optInt("from", 0).coerceAtLeast(0)
+        val q = o.optString("q").trim()
+        val cat = o.optString("cat").trim()
+        when (o.optString("cmd")) {
+            "groups" -> reply(rq, "groups", strings(listOf("Favourites", "All") + s.channelGroups))
+            "guide" -> {
+                val favs = prefs.favourites.mapNotNull { s.channel(it) }
+                val list = when (val g = o.optString("group").ifBlank { if (favs.isNotEmpty()) "Favourites" else "All" }) {
+                    "Favourites" -> favs
+                    "All" -> s.channels
+                    else -> s.channels.filter { it.group == g }
+                }
+                val now = System.currentTimeMillis()
+                val (items, next) = page(list, from) { c ->
+                    val p = s.nowOn(c, now)
+                    val n = s.nextAfter(c, now)
+                    JSONObject().put("id", c.id).put("n", c.number).put("name", c.name)
+                        .put("now", p?.title.orEmpty())
+                        .put("t", if (p != null) "${clock(p.start)}–${clock(p.stop)}" else "")
+                        .put("pc", if (p != null) (p.progress(now) * 100).toInt() else -1)
+                        .put("next", if (n != null) "${clock(n.start)} ${n.title}" else "")
+                }
+                reply(rq, "guide", items, next)
+            }
+            "play" -> play(o.optString("id"))
+            "moviecats" -> reply(rq, "moviecats", strings(s.movies.map { it.group }.filter { it.isNotBlank() }.distinct()))
+            "movies" -> {
+                val list = s.movies.asSequence()
+                    .filter { cat.isEmpty() || it.group == cat }
+                    .filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) }
+                    .sortedByDescending { it.added }.toList()
+                val (items, next) = page(list, from) { m ->
+                    JSONObject().put("id", m.id).put("title", m.title).put("sub", listOfNotNull(m.year, m.group.ifBlank { null }).joinToString(" · "))
+                }
+                reply(rq, "movies", items, next)
+            }
+            "playmovie" -> s.movies.firstOrNull { it.id == o.optString("id") }?.let { m ->
+                playVod(m.id, m.title, m.year ?: "Film", m.url, m.poster, null)
+            }
+            "seriescats" -> reply(rq, "seriescats", strings(s.series.map { it.group }.filter { it.isNotBlank() }.distinct()))
+            "series" -> {
+                val list = s.series.asSequence()
+                    .filter { cat.isEmpty() || it.group == cat }
+                    .filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) }
+                    .sortedByDescending { it.added }.toList()
+                val (items, next) = page(list, from) { x ->
+                    JSONObject().put("id", x.id).put("title", x.title).put("sub", x.group)
+                }
+                reply(rq, "series", items, next)
+            }
+            "episodes", "playep" -> {
+                val series = s.series.firstOrNull { it.id == o.optString("id") } ?: return
+                scope.launch {
+                    val eps = try { iptv.episodes(series) } catch (_: Exception) { emptyList() }
+                    if (o.optString("cmd") == "playep") {
+                        eps.getOrNull(o.optInt("i", -1))?.let { e ->
+                            prefs.setLastEpisode(series.id, e.url)
+                            playVod("e:${e.url}", series.title, "S${e.season} · E${e.episode}", e.url, e.still ?: series.poster, series.id)
+                        }
+                        return@launch
+                    }
+                    val seasons = eps.map { it.season }.distinct().sorted()
+                    val season = o.optInt("season", -1).takeIf { it in seasons } ?: seasons.firstOrNull() ?: 1
+                    val inSeason = eps.withIndex().filter { it.value.season == season }
+                    val (items, next) = page(inSeason, from) { (i, e) ->
+                        JSONObject().put("i", i).put("t", "E${e.episode} · ${e.title}")
+                    }
+                    val extra = JSONObject().put("title", series.title).put("season", season)
+                        .put("seasons", JSONArray(seasons))
+                    reply(rq, "episodes", items, next, extra)
+                }
+            }
+        }
+    }
+
+    /** Fits as many items as the relay's 4 KB message allows; returns them and where to continue. */
+    private fun <T> page(list: List<T>, from: Int, toJson: (T) -> JSONObject): Pair<JSONArray, Int> {
+        val arr = JSONArray()
+        var bytes = 300
+        var i = from
+        while (i < list.size) {
+            val item = toJson(list[i])
+            val size = item.toString().toByteArray().size + 1
+            if (bytes + size > MAX_REPLY && arr.length() > 0) break
+            arr.put(item)
+            bytes += size
+            i++
+        }
+        return arr to (if (i < list.size) i else -1)
+    }
+
+    private fun strings(list: List<String>): JSONArray {
+        val arr = JSONArray()
+        var bytes = 300
+        for (s in list) {
+            bytes += s.toByteArray().size + 3
+            if (bytes > MAX_REPLY) break
+            arr.put(s)
+        }
+        return arr
+    }
+
+    private fun reply(rq: String, type: String, items: JSONArray, next: Int = -1, extra: JSONObject? = null) {
+        val o = extra ?: JSONObject()
+        o.put("rq", rq).put("type", type).put("items", items).put("next", next)
+        post("$topic-reply", o.toString())
+    }
+
+    private fun clock(ms: Long): String =
+        java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK).format(java.util.Date(ms))
+
+    private fun playVod(key: String, title: String, subtitle: String, url: String, art: String?, seriesId: String?) {
+        open(
+            Intent()
+                .putExtra(MainActivity.EXTRA_VOD_KEY, key)
+                .putExtra(MainActivity.EXTRA_VOD_TITLE, title)
+                .putExtra(MainActivity.EXTRA_VOD_SUBTITLE, subtitle)
+                .putExtra(MainActivity.EXTRA_VOD_URL, url)
+                .putExtra(MainActivity.EXTRA_VOD_ART, art)
+                .putExtra(MainActivity.EXTRA_VOD_SERIES, seriesId)
+        )
+    }
+
+    private fun post(topicName: String, body: String) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val req = Request.Builder().url("$RELAY/$topicName")
+                    .post(body.toRequestBody("text/plain".toMediaType())).build()
+                postHttp.newCall(req).execute().close()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     /** Brings Cinema Wall to the front (it may be behind another app) with an instruction. */
@@ -211,19 +359,13 @@ class RemoteControl(
             .put("favs", favs)
             .put("at", System.currentTimeMillis())
             .toString()
-        scope.launch(Dispatchers.IO) {
-            try {
-                val req = Request.Builder().url("$RELAY/$topic-status")
-                    .post(body.toRequestBody("text/plain".toMediaType())).build()
-                postHttp.newCall(req).execute().close()
-            } catch (_: Exception) {
-            }
-        }
+        post("$topic-status", body)
     }
 
     companion object {
         const val RELAY = "https://ntfy.sh"
         const val PAGE = "https://jblo-rs.github.io/CinemaWall/"
         private const val PREFIX = "cinemawall-"
+        private const val MAX_REPLY = 3800
     }
 }

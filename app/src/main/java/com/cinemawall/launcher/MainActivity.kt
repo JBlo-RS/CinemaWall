@@ -29,6 +29,18 @@ class MainActivity : ComponentActivity() {
         if (!play.isNullOrBlank()) {
             nav.home()
             nav.go(Route.PlayLive(play))
+        } else if (!intent.getStringExtra(EXTRA_VOD_URL).isNullOrBlank()) {
+            nav.home()
+            nav.go(
+                Route.PlayVod(
+                    key = intent.getStringExtra(EXTRA_VOD_KEY).orEmpty(),
+                    title = intent.getStringExtra(EXTRA_VOD_TITLE).orEmpty(),
+                    subtitle = intent.getStringExtra(EXTRA_VOD_SUBTITLE).orEmpty(),
+                    url = intent.getStringExtra(EXTRA_VOD_URL).orEmpty(),
+                    art = intent.getStringExtra(EXTRA_VOD_ART),
+                    seriesId = intent.getStringExtra(EXTRA_VOD_SERIES),
+                )
+            )
         } else if (intent.getBooleanExtra(EXTRA_GO_HOME, false)) {
             nav.home()
         }
@@ -52,5 +64,11 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_FROM_HOME_BUTTON = "from_home_button"
         const val EXTRA_PLAY_CHANNEL = "play_channel"
         const val EXTRA_GO_HOME = "go_home"
+        const val EXTRA_VOD_KEY = "vod_key"
+        const val EXTRA_VOD_TITLE = "vod_title"
+        const val EXTRA_VOD_SUBTITLE = "vod_subtitle"
+        const val EXTRA_VOD_URL = "vod_url"
+        const val EXTRA_VOD_ART = "vod_art"
+        const val EXTRA_VOD_SERIES = "vod_series"
     }
 }

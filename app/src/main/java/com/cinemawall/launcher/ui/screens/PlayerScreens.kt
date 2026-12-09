@@ -306,7 +306,7 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
         app.remote.publishStatus(
             "${c.number} · ${c.name}",
             iptv.nowOn(c)?.title.orEmpty(),
-            if (attempts > 0 || error != null) "Picture lost, reconnecting (attempt ${attempts.coerceAtLeast(1)})" else "Playing",
+            if (attempts > 0 || error != null) "Picture lost, reconnecting automatically" else "Playing",
         )
     }
     LaunchedEffect(bannerToken) {
