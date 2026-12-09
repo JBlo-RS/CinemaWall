@@ -71,6 +71,15 @@ class Navigator {
         return false
     }
 
+    /** The channel group last picked in the TV guide, kept while the app runs. */
+    var guideGroup: String? = null
+
+    /** Back from full-screen live TV: always land on the TV guide. */
+    fun leavePlayer() {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+        if (current != Route.Live) stack.add(Route.Live)
+    }
+
     fun home() {
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
     }

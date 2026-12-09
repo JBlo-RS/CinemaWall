@@ -162,7 +162,7 @@ fun HomeScreen(nav: Navigator) {
                     .clip(RoundedCornerShape(18.dp)).background(Color.Black)
             ) {
                 Artwork(hero.logo, hero.name, Modifier.fillMaxSize(), logo = true)
-                LivePreview(hero.url, Modifier.fillMaxSize(), enabled = onChannels)
+                LivePreview(hero.url, Modifier.fillMaxSize(), enabled = onChannels, muted = !prefs.previewSound)
                 Row(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
                         .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xCC0A0610)))

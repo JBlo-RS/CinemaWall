@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -97,14 +98,31 @@ fun LiveScreen(nav: Navigator) {
 
     val favs = prefs.favourites.mapNotNull { iptv.channel(it) }
     val groups = (listOf("Favourites", "All") + iptv.channelGroups).distinct()
-    var group by remember { mutableStateOf(if (favs.isNotEmpty()) "Favourites" else "All") }
-    val shown = when (group) {
+    fun channelsIn(g: String): List<Channel> = when (g) {
         "Favourites" -> favs
         "All" -> iptv.channels
-        else -> iptv.channels.filter { it.group == group }
+        else -> iptv.channels.filter { it.group == g }
     }.let { l -> if (prefs.hideNoGuide) l.filter { iptv.epg.containsKey(it.id) } else l }
 
-    var selChannel by remember { mutableStateOf<Channel?>(null) }
+    // Open on the channel last watched, in the group last used (if it's in there).
+    val target = remember { iptv.channel(prefs.lastChannel) }
+    var group by remember {
+        mutableStateOf(
+            nav.guideGroup?.takeIf { g -> g in groups && (target == null || channelsIn(g).any { it.id == target.id }) }
+                ?: when {
+                    target != null && favs.any { it.id == target.id } -> "Favourites"
+                    target != null -> "All"
+                    favs.isNotEmpty() -> "Favourites"
+                    else -> "All"
+                }
+        )
+    }
+    val shown = channelsIn(group)
+    var focusId by remember { mutableStateOf(target?.id) }
+    val focusIdx = shown.indexOfFirst { it.id == focusId }.coerceAtLeast(0)
+    val listState = remember(group) { LazyListState(firstVisibleItemIndex = (focusIdx - 2).coerceAtLeast(0)) }
+
+    var selChannel by remember { mutableStateOf(target?.takeIf { t -> shown.any { it.id == t.id } }) }
     var selProg by remember { mutableStateOf<Programme?>(null) }
     val channel = selChannel ?: shown.firstOrNull()
     val prog = selProg ?: channel?.let { iptv.nowOn(it, now) }
@@ -129,7 +147,7 @@ fun LiveScreen(nav: Navigator) {
                 Box(Modifier.size(400.dp, 225.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)) {
                     if (channel != null) {
                         Artwork(channel.logo, channel.name, Modifier.fillMaxSize(), logo = true)
-                        LivePreview(channel.url, Modifier.fillMaxSize())
+                        LivePreview(channel.url, Modifier.fillMaxSize(), muted = !prefs.previewSound)
                     }
                     Box(Modifier.padding(12.dp)) { LiveBadge() }
                 }
@@ -161,7 +179,9 @@ fun LiveScreen(nav: Navigator) {
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(groups, key = { it }) { g ->
-                        Chip(g, g == group) { group = g; selChannel = null; selProg = null }
+                        Chip(g, g == group) {
+                            group = g; nav.guideGroup = g; focusId = null; selChannel = null; selProg = null
+                        }
                     }
                 }
                 Row(Modifier.fillMaxWidth()) {
@@ -178,11 +198,11 @@ fun LiveScreen(nav: Navigator) {
                 } else {
                     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                         val gridW = maxWidth - (CHANNEL_COL + 8).dp
-                        LazyColumn(Modifier.bleed(), contentPadding = RowPad, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyColumn(Modifier.bleed(), state = listState, contentPadding = RowPad, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             itemsIndexed(shown, key = { _, c -> c.id }) { i, c ->
                                 GuideRow(
                                     c, iptv.epg[c.id], ws, we, now,
-                                    focus = if (i == 0) firstFocus else null,
+                                    focus = if (i == focusIdx) firstFocus else null,
                                     onSelect = { p -> selChannel = c; selProg = p },
                                     onPlay = { nav.go(Route.PlayLive(c.id)) },
                                     onMenu = { prefs.toggleFavourite(c.id) },

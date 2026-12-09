@@ -149,10 +149,11 @@ fun PlayerSurface(player: ExoPlayer, modifier: Modifier = Modifier, controls: Bo
 /** Small muted live preview used in the TV guide. */
 @OptIn(UnstableApi::class)
 @Composable
-fun LivePreview(url: String?, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun LivePreview(url: String?, modifier: Modifier = Modifier, enabled: Boolean = true, muted: Boolean = false) {
     val context = LocalContext.current
-    val player = remember { buildPlayer(context).apply { volume = 0f; playWhenReady = true } }
+    val player = remember { buildPlayer(context).apply { playWhenReady = true } }
     DisposableEffect(Unit) { onDispose { player.release() } }
+    LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
 
     // Stop the preview while another app is open, start it again on return.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -320,6 +321,8 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
     }
 
     BackHandler(enabled = showList) { showList = false }
+    // Back goes to the TV guide, which opens on this channel.
+    BackHandler(enabled = !showList) { nav.leavePlayer() }
 
     fun step(d: Int) {
         if (list.isEmpty()) return

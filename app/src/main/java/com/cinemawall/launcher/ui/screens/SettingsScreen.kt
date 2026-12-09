@@ -431,6 +431,7 @@ private fun HomeSettings() {
 
     Spacer(Modifier.height(8.dp))
     ToggleRow("Small live preview on Home", prefs.homePreview) { prefs.homePreview = it }
+    ToggleRow("Sound on previews (Home and TV guide)", prefs.previewSound) { prefs.previewSound = it }
 
     val iptv by app.iptv.state.collectAsState()
     val favs = prefs.favourites.mapNotNull { iptv.channel(it) }

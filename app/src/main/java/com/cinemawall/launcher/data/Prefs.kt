@@ -42,6 +42,8 @@ class Prefs(context: Context) {
     var dupMode by stringPref("dup_mode", "all")
     /** Small muted live picture on Home. */
     var homePreview by boolPref("home_preview", true)
+    /** Sound on the small previews (Home and TV guide). */
+    var previewSound by boolPref("preview_sound", true)
     /** What the Home "On now" row shows: "" automatic, "*fav" favourites, otherwise a channel group. */
     var homeRow by stringPref("home_row", "")
     private var hiddenGroupsRaw by stringPref("hidden_groups", "")
