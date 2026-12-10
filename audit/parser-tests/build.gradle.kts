@@ -11,7 +11,7 @@ val appData = file("../../app/src/main/java/com/cinemawall/launcher/data")
 val synced = layout.buildDirectory.dir("app-src")
 
 val syncAppSources by tasks.registering(Sync::class) {
-    from(appData) { include("M3uParser.kt", "XmltvParser.kt", "Xtream.kt", "RefreshRules.kt", "SetupForm.kt", "CrashGuard.kt") }
+    from(appData) { include("M3uParser.kt", "XmltvParser.kt", "Xtream.kt", "RefreshRules.kt", "SetupForm.kt", "CrashGuard.kt", "StreamUrls.kt") }
     // Models.kt minus AppEntry, which needs Compose.
     from(appData) {
         include("Models.kt")

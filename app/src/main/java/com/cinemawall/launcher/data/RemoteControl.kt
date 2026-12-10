@@ -207,33 +207,27 @@ class RemoteControl(
                 reply(rq, "guide", items, next)
             }
             "play" -> play(o.optString("id"))
-            "moviecats" -> reply(rq, "moviecats", strings(s.movies.map { it.group }.filter { it.isNotBlank() }.distinct()))
+            "moviecats" -> reply(rq, "moviecats", strings(s.library.movieGroups))
             "movies" -> {
-                val list = s.movies.asSequence()
-                    .filter { cat.isEmpty() || it.group == cat }
-                    .filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) }
-                    .sortedByDescending { it.added }.toList()
+                val list = iptv.library.findMovies(cat, q)
                 val (items, next) = page(list, from) { m ->
                     JSONObject().put("id", m.id).put("title", m.title).put("sub", listOfNotNull(m.year, m.group.ifBlank { null }).joinToString(" · "))
                 }
                 reply(rq, "movies", items, next)
             }
-            "playmovie" -> s.movies.firstOrNull { it.id == o.optString("id") }?.let { m ->
+            "playmovie" -> iptv.library.movie(o.optString("id"))?.let { m ->
                 playVod(m.id, m.title, m.year ?: "Film", m.url, m.poster, null)
             }
-            "seriescats" -> reply(rq, "seriescats", strings(s.series.map { it.group }.filter { it.isNotBlank() }.distinct()))
+            "seriescats" -> reply(rq, "seriescats", strings(s.library.seriesGroups))
             "series" -> {
-                val list = s.series.asSequence()
-                    .filter { cat.isEmpty() || it.group == cat }
-                    .filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) }
-                    .sortedByDescending { it.added }.toList()
+                val list = iptv.library.findSeries(cat, q)
                 val (items, next) = page(list, from) { x ->
                     JSONObject().put("id", x.id).put("title", x.title).put("sub", x.group)
                 }
                 reply(rq, "series", items, next)
             }
             "episodes", "playep" -> {
-                val series = s.series.firstOrNull { it.id == o.optString("id") } ?: return
+                val series = iptv.library.seriesById(o.optString("id")) ?: return
                 scope.launch {
                     val eps = try { iptv.episodes(series) } catch (_: Exception) { emptyList() }
                     if (o.optString("cmd") == "playep") {
@@ -259,6 +253,22 @@ class RemoteControl(
     }
 
     /** Fits as many items as the relay's 4 KB message allows; returns them and where to continue. */
+    /** [page] for a list read from the library a page at a time. */
+    private fun <T> page(list: Paged<T>, from: Int, toJson: (T) -> JSONObject): Pair<JSONArray, Int> {
+        val arr = JSONArray()
+        var bytes = 300
+        var i = from
+        while (i < list.size) {
+            val item = toJson(list[i] ?: break)
+            val size = item.toString().toByteArray().size + 1
+            if (bytes + size > MAX_REPLY && arr.length() > 0) break
+            arr.put(item)
+            bytes += size
+            i++
+        }
+        return arr to (if (i < list.size) i else -1)
+    }
+
     private fun <T> page(list: List<T>, from: Int, toJson: (T) -> JSONObject): Pair<JSONArray, Int> {
         val arr = JSONArray()
         var bytes = 300

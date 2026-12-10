@@ -28,6 +28,9 @@ class Xtream(server: String, private val user: String, private val pass: String,
 
     val epgUrl: String get() = "$base/xmltv.php?$auth"
 
+    /** Makes the short channel and film references ([StreamUrls]) play with this login. */
+    fun useForPlayback() = StreamUrls.setXtream(base, pathAuth, hls)
+
     fun liveUrl(id: String) = "$base/live/$pathAuth/$id.${if (hls) "m3u8" else "ts"}"
     fun movieUrl(id: String, ext: String?) = "$base/movie/$pathAuth/$id.${ext?.ifBlank { null } ?: "mp4"}"
     fun episodeUrl(id: String, ext: String?) = "$base/series/$pathAuth/$id.${ext?.ifBlank { null } ?: "mp4"}"
@@ -94,7 +97,7 @@ class Xtream(server: String, private val user: String, private val pass: String,
                     number = o["num"]?.toDoubleOrNull()?.toInt() ?: (out.size + 1),
                     logo = o["stream_icon"]?.ifBlank { null },
                     group = o["category_id"]?.let { cats[it] }.orEmpty(),
-                    url = liveUrl(id),
+                    stream = StreamUrls.live(id),
                     tvgId = o["epg_channel_id"]?.ifBlank { null },
                     tvgName = name,
                 )
@@ -106,45 +109,61 @@ class Xtream(server: String, private val user: String, private val pass: String,
     fun parseVod(input: InputStream, cats: Map<String, String>): List<Vod> {
         val out = ArrayList<Vod>()
         val seen = HashSet<String>()
+        forEachVod(input, cats) { if (seen.add(it.id)) out.add(it) }
+        return out
+    }
+
+    /**
+     * Hands over the films one at a time, so the app can write them straight
+     * to its library database without holding the whole list. Duplicates are
+     * passed on too (the database ignores them).
+     */
+    fun forEachVod(input: InputStream, cats: Map<String, String>, block: (Vod) -> Unit) {
+        val yearInName = Regex("""\((\d{4})\)""")
+        var n = 0
         forEachObject(input) { o ->
             val id = o["stream_id"] ?: return@forEachObject
-            if (!seen.add(id)) return@forEachObject
             val name = o["name"]?.trim().orEmpty().ifBlank { "Film $id" }
-            val year = o["year"]?.ifBlank { null }
-                ?: Regex("""\((\d{4})\)""").find(name)?.groupValues?.get(1)
-            out.add(
+            val year = o["year"]?.ifBlank { null } ?: yearInName.find(name)?.groupValues?.get(1)
+            block(
                 Vod(
                     id = "xm:$id",
                     title = name,
                     poster = o["stream_icon"]?.ifBlank { null },
                     group = o["category_id"]?.let { cats[it] }.orEmpty(),
-                    url = movieUrl(id, o["container_extension"]),
+                    stream = StreamUrls.movie(id, o["container_extension"]),
                     year = year,
-                    added = o["added"]?.toLongOrNull()?.let { (it / 60).toInt() } ?: out.size,
+                    added = o["added"]?.toLongOrNull()?.let { (it / 60).toInt() } ?: n,
                 )
             )
+            n++
         }
-        return out
     }
 
     fun parseSeries(input: InputStream, cats: Map<String, String>): List<Series> {
         val out = ArrayList<Series>()
         val seen = HashSet<String>()
+        forEachSeries(input, cats) { if (seen.add(it.id)) out.add(it) }
+        return out
+    }
+
+    /** Like [forEachVod], for series (episodes are fetched when a series is opened). */
+    fun forEachSeries(input: InputStream, cats: Map<String, String>, block: (Series) -> Unit) {
+        var n = 0
         forEachObject(input) { o ->
             val id = o["series_id"] ?: return@forEachObject
-            if (!seen.add(id)) return@forEachObject
-            out.add(
+            block(
                 Series(
                     id = "xs:$id",
                     title = o["name"]?.trim().orEmpty().ifBlank { "Series $id" },
                     poster = o["cover"]?.ifBlank { null },
                     group = o["category_id"]?.let { cats[it] }.orEmpty(),
-                    episodes = emptyList(), // fetched when the series is opened
-                    added = o["last_modified"]?.toLongOrNull()?.let { (it / 60).toInt() } ?: out.size,
+                    episodes = emptyList(),
+                    added = o["last_modified"]?.toLongOrNull()?.let { (it / 60).toInt() } ?: n,
                 )
             )
+            n++
         }
-        return out
     }
 
     /** Episodes for one series (from `get_series_info`). */

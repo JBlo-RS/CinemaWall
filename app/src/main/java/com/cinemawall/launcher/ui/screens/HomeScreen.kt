@@ -129,7 +129,7 @@ fun HomeScreen(nav: Navigator) {
         title to (if (hideNoGuide) all.filter { iptv.epg.containsKey(it.id) } else all).take(40)
     }
     val resume = prefs.resumeList()
-    val recentFilms = remember(iptv.movies) { iptv.movies.sortedByDescending { it.added }.take(15) }
+    val recentFilms = remember(iptv.library.version) { app.iptv.library.recentMovies(15) }
     val pinned = prefs.pinned
     val hiddenApps = prefs.hidden
     val dock = remember(apps, pinned, hiddenApps) { dockApps(apps, pinned, hiddenApps) }

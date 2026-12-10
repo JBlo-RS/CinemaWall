@@ -11,17 +11,32 @@ object ChannelFilter {
     const val BEST = "best"
     const val HEVC = "hevc"
 
-    fun apply(s: IptvState, prefs: Prefs): IptvState {
+    /** Channels passing the country / keyword filter, and the groups among them. */
+    private fun byKeywords(channels: List<Channel>, prefs: Prefs): List<Channel> {
         val tokens = prefs.liveKeywords.split(',', ' ', ';', '/')
             .map { it.trim().uppercase() }.filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return channels
         val patterns = tokens.map { Regex("(^|[^A-Z0-9])" + Regex.escape(it) + "([^A-Z0-9]|$)") }
         fun matches(text: String): Boolean {
             val t = plain(text)
             return patterns.any { it.containsMatchIn(t) }
         }
+        return channels.filter { matches(it.group) || matches(it.name) }
+    }
 
-        var list = s.channels
-        if (patterns.isNotEmpty()) list = list.filter { matches(it.group) || matches(it.name) }
+    /**
+     * Every channel that can be shown (keyword filter and hidden groups
+     * applied, all quality versions kept). The guide is read for these only,
+     * which keeps it small when the provider lists thousands of channels.
+     */
+    fun visible(channels: List<Channel>, prefs: Prefs): List<Channel> {
+        val list = byKeywords(channels, prefs)
+        val hidden = prefs.hiddenGroups
+        return if (hidden.isEmpty()) list else list.filter { it.group !in hidden }
+    }
+
+    fun apply(s: IptvState, prefs: Prefs): IptvState {
+        var list = byKeywords(s.channels, prefs)
         val groups = list.map { it.group }.filter { it.isNotBlank() }.distinct()
         val hidden = prefs.hiddenGroups
         if (hidden.isNotEmpty()) list = list.filter { it.group !in hidden }

@@ -21,15 +21,16 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.InputStream
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
+import android.util.LruCache
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import kotlin.coroutines.coroutineContext
 
 data class IptvState(
     val channels: List<Channel> = emptyList(),
-    val movies: List<Vod> = emptyList(),
-    val series: List<Series> = emptyList(),
+    /** Films and series live in [IptvRepository.library]; this says how many and when they changed. */
+    val library: LibraryInfo = LibraryInfo(),
+    /** Guide titles and times for the channels that can be shown (descriptions are in the library). */
     val epg: Map<String, List<Programme>> = emptyMap(),
     /** Groups left after the country / keyword filter, for the group picker. */
     val allGroups: List<String> = emptyList(),
@@ -59,6 +60,10 @@ data class IptvState(
  * Downloads the playlist and guide, keeps a copy on the device so the launcher
  * opens instantly, and refreshes in the background when it gets stale.
  *
+ * Films and series go into [library] (a database on the device), not memory;
+ * live channels and guide titles stay in memory, and the guide is read only
+ * for the channels the viewer's filters let through.
+ *
  * A download only replaces the saved copy once it has been read and found to
  * contain something, so a provider hiccup never wipes a working playlist or
  * guide. Only one load runs at a time.
@@ -76,12 +81,23 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
     )
     private val xtFiles = xtActions.associateWith { File(dir, "xt_$it.json") }
 
-    private val _state = MutableStateFlow(IptvState())
+    /**
+     * Changes each time new playlist files are saved. The library remembers
+     * which one it was built from, so it is only rebuilt when they change.
+     */
+    private val catalogToken = File(dir, "catalog.token")
+
+    val library = Library(context)
+
+    private val _state = MutableStateFlow(IptvState(library = library.info))
     val state: StateFlow<IptvState> = _state
 
     /** Everything from the provider, before the viewer's channel filters. */
-    @Volatile private var raw = IptvState()
+    @Volatile private var raw = IptvState(library = library.info)
     private val publishLock = Any()
+
+    /** Ids of the channels the guide in memory was read for. */
+    @Volatile private var guideFor: Set<String> = emptySet()
 
     private fun publish(s: IptvState) = synchronized(publishLock) {
         raw = s
@@ -94,7 +110,11 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
         _state.value = block(_state.value)
     }
 
-    /** Re-runs the channel filters after a setting changes (no re-download). */
+    /**
+     * Re-runs the channel filters after a setting changes (no re-download).
+     * If channels the guide wasn't read for can now be shown, the saved guide
+     * is read again for them.
+     */
     fun applyFilters() {
         scope.launch(Dispatchers.Default) {
             // Under the same lock as publish(), so a slow filter can't overwrite newer data.
@@ -102,6 +122,10 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
                 val cur = _state.value
                 _state.value = ChannelFilter.apply(raw, prefs)
                     .copy(loading = cur.loading, status = cur.status, error = cur.error)
+            }
+            val needed = ChannelFilter.visible(raw.channels, prefs)
+            if (job?.isActive != true && needed.any { it.id !in guideFor }) {
+                restart { load(downloadFirst = false) }
             }
         }
     }
@@ -144,7 +168,7 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
 
     /** Download everything again now (Settings › Refresh, or after a setting changes). */
     fun refresh() {
-        episodeCache.clear()
+        episodeCache.evictAll()
         restart { load(downloadFirst = true) }
     }
 
@@ -198,12 +222,26 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
         else playlistFile.exists() && stampMatches(playlistFile, key)
     }
 
+    private fun newToken() = UUID.randomUUID().toString()
+
+    /** The library stamp for the saved files (made up once for files saved by older versions). */
+    private fun savedCatalogStamp(): String {
+        val token = try { catalogToken.readText().trim() } catch (_: Exception) { "" }
+            .ifEmpty { newToken().also { t -> try { catalogToken.writeText(t) } catch (_: Exception) {} } }
+        return sourceKey() + "|" + token
+    }
+
     // ---------- loading ----------
+
+    /** Live channels in memory; how many films and series went into the library. */
+    private class Parsed(val channels: List<Channel>, val movies: Int, val series: Int, val headerEpgUrl: String?)
 
     private suspend fun load(downloadFirst: Boolean) = withContext<Unit>(Dispatchers.IO) {
         if (!prefs.hasSource) {
             guideReadAt = 0L
-            publish(IptvState(status = "No playlist added yet"))
+            guideFor = emptySet()
+            if (!library.stamp().isNullOrEmpty()) library.clear()
+            publish(IptvState(library = library.info, status = "No playlist added yet"))
             return@withContext
         }
         update { it.copy(loading = true, error = null, status = if (downloadFirst) "Updating channels…" else "Loading channels…") }
@@ -213,35 +251,37 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
             // Keep showing the previous guide while the new one loads.
             publish(raw.copy(
                 channels = parsed.channels,
-                movies = parsed.movies,
-                series = parsed.series,
+                library = library.info,
                 loading = true,
                 status = "Updating guide…",
                 error = null,
             ))
 
+            // Only the channels that can be shown need a guide.
+            val guideChannels = ChannelFilter.visible(parsed.channels, prefs)
             val epgUrl = prefs.epgUrl.trim().ifBlank { parsed.headerEpgUrl.orEmpty() }
             val (epg, guideNote) = if (epgUrl.isEmpty()) emptyMap<String, List<Programme>>() to "no guide"
-            else loadGuide(epgUrl, parsed.channels, downloadFirst)
+            else loadGuide(epgUrl, guideChannels, downloadFirst)
             ensureActive()
             guideReadAt = if (epg.isEmpty()) 0L else System.currentTimeMillis()
+            guideFor = guideChannels.mapTo(HashSet()) { it.id }
 
             if (downloadFirst) prefs.lastRefresh = System.currentTimeMillis()
             val account = if (prefs.isXtream) accountNote?.let { "$it · " }.orEmpty() else ""
             publish(IptvState(
                 channels = parsed.channels,
-                movies = parsed.movies,
-                series = parsed.series,
+                library = library.info,
                 epg = epg,
                 loading = false,
-                status = account + "${parsed.channels.size} channels · ${parsed.movies.size} films · " +
-                    "${parsed.series.size} series · $guideNote",
+                status = account + "${parsed.channels.size} channels · ${parsed.movies} films · " +
+                    "${parsed.series} series · $guideNote",
             ))
         } catch (e: Exception) {
             ensureActive() // a cancelled load says nothing; the one replacing it reports
             update {
                 it.copy(
                     loading = false,
+                    library = library.info,
                     error = "Couldn't load your channels: ${e.message ?: e.javaClass.simpleName}" +
                         if (it.channels.isNotEmpty()) " (showing the last ones that worked)" else "",
                 )
@@ -249,17 +289,31 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
         }
     }
 
-    /** Reads the guide; on a failed or empty download, falls back to the saved one for this address. */
+    /**
+     * Reads the guide for [channels]; on a failed or empty download, falls
+     * back to the saved one for this address. Descriptions go to the library.
+     */
     private suspend fun loadGuide(url: String, channels: List<Channel>, downloadFirst: Boolean): Pair<Map<String, List<Programme>>, String> {
         val key = Integer.toHexString(url.hashCode())
         val haveSaved = guideFile.exists() && stampMatches(guideFile, key)
-        fun saved(): Map<String, List<Programme>> =
-            try { open(guideFile).use { XmltvParser.parse(it, channels) } } catch (_: Exception) { emptyMap() }
+        fun read(f: File): Map<String, List<Programme>> {
+            // Same file, same channels, same 12-hour window: the saved descriptions still fit.
+            val ids = channels.fold(17) { h, c -> 31 * h + c.id.hashCode() }
+            val stamp = "${f.length()}:${f.lastModified()}:${channels.size}:$ids:" +
+                (System.currentTimeMillis() / RefreshRules.GUIDE_REPARSE_MS)
+            if (library.descriptionsStamp() == stamp) {
+                return open(f).use { XmltvParser.parse(it, channels, onDesc = { _, _, _ -> }) }
+            }
+            return library.replaceDescriptions(stamp) { sink ->
+                open(f).use { XmltvParser.parse(it, channels, onDesc = sink) }
+            }
+        }
+        fun saved(): Map<String, List<Programme>> = try { read(guideFile) } catch (_: Exception) { emptyMap() }
 
         if (!downloadFirst && haveSaved) return saved().let { it to "guide for ${it.size} channels" }
         return try {
             val part = download(url, guideFile)
-            val fresh = try { open(part).use { XmltvParser.parse(it, channels) } } catch (e: Exception) { part.delete(); throw e }
+            val fresh = try { read(part) } catch (e: Exception) { part.delete(); throw e }
             if (fresh.isEmpty() && haveSaved) {
                 part.delete()
                 saved().let { it to "guide not updated (no programmes for your channels in the download) · showing the saved one" }
@@ -276,27 +330,46 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
         }
     }
 
-    private fun loadM3u(downloadFirst: Boolean): M3uParser.Result {
+    private fun loadM3u(downloadFirst: Boolean): Parsed {
         if (downloadFirst || !hasCache()) {
             val key = sourceKey()
             val part = download(prefs.m3uUrl.trim(), playlistFile)
-            val result = try { open(part).use { M3uParser.parse(it) } } catch (e: Exception) { part.delete(); throw e }
-            if (!RefreshRules.isUsable(result)) {
-                part.delete()
-                throw IllegalStateException("the playlist link sent back no channels, films or series")
+            try {
+                val token = newToken()
+                var result: M3uParser.Result? = null
+                val kept = library.rebuild("$key|$token") { w ->
+                    val r = open(part).use { M3uParser.parse(it, sink = w) }
+                    result = r
+                    RefreshRules.isUsable(r)
+                }
+                if (!kept) throw IllegalStateException("the playlist link sent back no channels, films or series")
+                commit(part, playlistFile)
+                writeStamp(playlistFile, key)
+                catalogToken.writeText(token)
+                val r = result!!
+                return Parsed(r.channels, r.movieCount, r.seriesCount, r.headerEpgUrl)
+            } finally {
+                if (part.exists()) part.delete()
             }
-            commit(part, playlistFile)
-            writeStamp(playlistFile, key)
-            return result
         }
-        return open(playlistFile).use { M3uParser.parse(it) }
+        val stamp = savedCatalogStamp()
+        if (library.stamp() == stamp) {
+            // The library already holds this playlist's films and series: read the channels only.
+            val r = open(playlistFile).use { M3uParser.parse(it, skipVod = true) }
+            return Parsed(r.channels, library.info.movies, library.info.series, r.headerEpgUrl)
+        }
+        var result: M3uParser.Result? = null
+        library.rebuild(stamp) { w -> result = open(playlistFile).use { M3uParser.parse(it, sink = w) }; true }
+        val r = result!!
+        return Parsed(r.channels, r.movieCount, r.seriesCount, r.headerEpgUrl)
     }
 
     @Volatile private var accountNote: String? = null
 
-    private fun xtream() = Xtream(prefs.xtServer, prefs.xtUser.trim(), prefs.xtPass, prefs.xtHls)
+    /** The current Xtream login; also makes channel and film references play with it. */
+    private fun xtream() = Xtream(prefs.xtServer, prefs.xtUser.trim(), prefs.xtPass, prefs.xtHls).also { it.useForPlayback() }
 
-    private fun loadXtream(downloadFirst: Boolean): M3uParser.Result {
+    private fun loadXtream(downloadFirst: Boolean): Parsed {
         val x = xtream()
         if (downloadFirst || !hasCache()) {
             val key = sourceKey()
@@ -311,40 +384,63 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
                     update { it.copy(status = "Downloading from your provider (${i + 1}/${xtActions.size})…") }
                     parts[action] = download(x.api(action), xtFiles.getValue(action))
                 }
-                val result = parseXtream(x, parts)
-                if (!RefreshRules.isUsable(result)) {
-                    throw IllegalStateException("your provider sent back empty lists")
+                update { it.copy(status = "Reading your channels, films and series…") }
+                val channels = parseLive(x, parts)
+                val token = newToken()
+                var counts = 0 to 0
+                val kept = library.rebuild("$key|$token") { w ->
+                    fillLibrary(x, parts, w)
+                    counts = w.movies to w.series
+                    RefreshRules.isUsable(channels.size, w.movies, w.series)
                 }
+                if (!kept) throw IllegalStateException("your provider sent back empty lists")
                 xtActions.forEach { commit(parts.getValue(it), xtFiles.getValue(it)) }
                 writeStamp(xtFiles.getValue("get_live_streams"), key)
-                return result
+                catalogToken.writeText(token)
+                return Parsed(channels, counts.first, counts.second, x.epgUrl)
             } finally {
                 parts.values.forEach { if (it.exists()) it.delete() }
             }
         }
-        return parseXtream(x, xtFiles)
+        val channels = parseLive(x, xtFiles)
+        val stamp = savedCatalogStamp()
+        if (library.stamp() != stamp) {
+            update { it.copy(status = "Setting up your film and series library…") }
+            library.rebuild(stamp) { w -> fillLibrary(x, xtFiles, w); true }
+        }
+        return Parsed(channels, library.info.movies, library.info.series, x.epgUrl)
     }
 
-    private fun parseXtream(x: Xtream, files: Map<String, File>): M3uParser.Result {
-        fun cats(action: String) = open(files.getValue(action)).use { x.parseCategories(it) }
-        val channels = open(files.getValue("get_live_streams")).use { x.parseLive(it, cats("get_live_categories")) }
+    private fun cats(x: Xtream, files: Map<String, File>, action: String) =
+        open(files.getValue(action)).use { x.parseCategories(it) }
+
+    private fun parseLive(x: Xtream, files: Map<String, File>): List<Channel> =
+        open(files.getValue("get_live_streams")).use { x.parseLive(it, cats(x, files, "get_live_categories")) }
             .sortedBy { it.number }
-        val movies = open(files.getValue("get_vod_streams")).use { x.parseVod(it, cats("get_vod_categories")) }
-        val series = open(files.getValue("get_series")).use { x.parseSeries(it, cats("get_series_categories")) }
-        return M3uParser.Result(channels, movies, series, x.epgUrl)
+
+    /** Streams the film and series lists straight into the library. */
+    private fun fillLibrary(x: Xtream, files: Map<String, File>, w: Library.Writer) {
+        val vodCats = cats(x, files, "get_vod_categories")
+        open(files.getValue("get_vod_streams")).use { input -> x.forEachVod(input, vodCats) { w.movie(it) } }
+        val seriesCats = cats(x, files, "get_series_categories")
+        open(files.getValue("get_series")).use { input -> x.forEachSeries(input, seriesCats) { w.series(it) } }
     }
 
-    private val episodeCache = ConcurrentHashMap<String, List<Episode>>()
+    /** Episodes of the last few series opened (Xtream sends them only when asked). */
+    private val episodeCache = LruCache<String, List<Episode>>(12)
 
     /** Episodes for a series; Xtream providers send these only when a series is opened. */
     suspend fun episodes(series: Series): List<Episode> = withContext(Dispatchers.IO) {
         if (series.episodes.isNotEmpty() || !series.id.startsWith("xs:")) return@withContext series.episodes
-        episodeCache[series.id]?.let { return@withContext it }
+        episodeCache.get(series.id)?.let { return@withContext it }
         val x = xtream()
         val list = x.parseEpisodes(fetchString(x.api("get_series_info", "&series_id=" + series.id.removePrefix("xs:"))))
-        episodeCache[series.id] = list
+        episodeCache.put(series.id, list)
         list
     }
+
+    /** The guide's description of [p] on [channel], read from the library. */
+    fun description(channel: Channel, p: Programme): String? = p.desc ?: library.description(channel.id, p.start)
 
     /**
      * The address to play for a film or episode saved in Continue watching:
@@ -352,7 +448,7 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
      * Xtream link rebuilt with today's server and login.
      */
     fun currentVodUrl(key: String, savedUrl: String): String {
-        state.value.movies.firstOrNull { it.id == key }?.let { return it.url }
+        library.movie(key)?.let { return it.url }
         if (prefs.isXtream && prefs.hasSource) xtream().refreshVodUrl(savedUrl)?.let { return it }
         return savedUrl
     }

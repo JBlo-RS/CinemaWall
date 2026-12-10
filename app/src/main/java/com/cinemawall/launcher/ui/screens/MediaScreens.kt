@@ -106,21 +106,21 @@ fun MoviesScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
     val cw = LocalCw.current
     val iptv by app.iptv.state.collectAsState()
+    val lib = iptv.library
     // Worked out once per library or group change, not on every remote press.
-    val groups = remember(iptv.movies) { (listOf("All") + iptv.movies.map { it.group }.filter { it.isNotBlank() }).distinct() }
+    val groups = remember(lib) { (listOf("All") + lib.movieGroups).distinct() }
     var group by remember { mutableStateOf("All") }
-    val shown = remember(iptv.movies, group) {
-        (if (group == "All") iptv.movies else iptv.movies.filter { it.group == group }).sortedByDescending { it.added }
-    }
+    // Read from the library a page at a time as the grid scrolls.
+    val shown = remember(lib.version, group) { app.iptv.library.movies(group.takeIf { it != "All" }) }
     var focusedIdx by remember { mutableIntStateOf(0) }
-    val featured = shown.getOrNull(focusedIdx) ?: shown.firstOrNull()
+    val featured = shown[focusedIdx] ?: shown[0]
     val first = remember { FocusRequester() }
     AutoFocus(first, group)
 
     Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
         TopBar(Tab.Movies, { nav.tab(it) }, { nav.go(Route.Search) }, { nav.go(Route.Settings) })
         Spacer(Modifier.height(20.dp))
-        if (iptv.movies.isEmpty()) {
+        if (lib.movies == 0) {
             EmptyNote(
                 if (iptv.loading) "Loading films…" else "No films yet",
                 "Films appear here when your IPTV playlist includes video on demand (VOD).",
@@ -149,7 +149,8 @@ fun MoviesScreen(nav: Navigator) {
                 contentPadding = RowPad,
                 modifier = Modifier.weight(1f).bleed(),
             ) {
-                itemsIndexed(shown, key = { _, m -> m.id }) { i, m ->
+                items(shown.size) { i ->
+                    val m = shown[i] ?: return@items
                     PosterCard(
                         m.title, m.poster, m.year,
                         modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
@@ -167,20 +168,19 @@ fun SeriesScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
     val cw = LocalCw.current
     val iptv by app.iptv.state.collectAsState()
-    val groups = remember(iptv.series) { (listOf("All") + iptv.series.map { it.group }.filter { it.isNotBlank() }).distinct() }
+    val lib = iptv.library
+    val groups = remember(lib) { (listOf("All") + lib.seriesGroups).distinct() }
     var group by remember { mutableStateOf("All") }
-    val shown = remember(iptv.series, group) {
-        (if (group == "All") iptv.series else iptv.series.filter { it.group == group }).sortedByDescending { it.added }
-    }
+    val shown = remember(lib.version, group) { app.iptv.library.series(group.takeIf { it != "All" }) }
     var focusedIdx by remember { mutableIntStateOf(0) }
-    val featured = shown.getOrNull(focusedIdx) ?: shown.firstOrNull()
+    val featured = shown[focusedIdx] ?: shown[0]
     val first = remember { FocusRequester() }
     AutoFocus(first, group)
 
     Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
         TopBar(Tab.Series, { nav.tab(it) }, { nav.go(Route.Search) }, { nav.go(Route.Settings) })
         Spacer(Modifier.height(20.dp))
-        if (iptv.series.isEmpty()) {
+        if (lib.series == 0) {
             EmptyNote(
                 if (iptv.loading) "Loading series…" else "No series yet",
                 "Series appear here when your IPTV playlist includes TV shows with episode numbers (S01 E01).",
@@ -190,8 +190,8 @@ fun SeriesScreen(nav: Navigator) {
                 eyebrow = featured?.group?.ifBlank { null } ?: "Series",
                 title = featured?.title ?: "",
                 meta = featured?.let {
-                    if (it.episodes.isEmpty()) "OK for episodes"
-                    else "${it.seasons.size} season${if (it.seasons.size == 1) "" else "s"} · ${it.episodes.size} episodes · OK for episodes"
+                    if (it.episodeCount == 0) "OK for episodes"
+                    else "${it.episodeCount} episodes · OK for episodes"
                 } ?: "",
                 poster = featured?.poster,
             )
@@ -212,9 +212,10 @@ fun SeriesScreen(nav: Navigator) {
                 contentPadding = RowPad,
                 modifier = Modifier.weight(1f).bleed(),
             ) {
-                itemsIndexed(shown, key = { _, s -> s.id }) { i, s ->
+                items(shown.size) { i ->
+                    val s = shown[i] ?: return@items
                     PosterCard(
-                        s.title, s.poster, if (s.episodes.isEmpty()) null else "${s.episodes.size} eps",
+                        s.title, s.poster, if (s.episodeCount == 0) null else "${s.episodeCount} eps",
                         modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
                         width = 126.dp,
                         onFocus = { focusedIdx = i },
@@ -241,7 +242,8 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
     val cw = LocalCw.current
     val iptv by app.iptv.state.collectAsState()
     val now = rememberNow()
-    val series = iptv.series.firstOrNull { it.id == id }
+    // One row from the library (with its episodes, if the playlist listed them).
+    val series = remember(iptv.library.version, id) { app.iptv.library.seriesById(id) }
 
     if (series == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -248,8 +248,9 @@ fun SearchScreen(nav: Navigator) {
     val chans = if (q.length < 2) emptyList() else iptv.channels.filter { c ->
         c.name.lowercase().contains(q) || iptv.nowOn(c, now)?.title?.lowercase()?.contains(q) == true
     }.take(20)
-    val films = if (q.length < 2) emptyList() else iptv.movies.filter { it.title.lowercase().contains(q) }.take(30)
-    val shows = if (q.length < 2) emptyList() else iptv.series.filter { it.title.lowercase().contains(q) }.take(30)
+    // Searched in the library database, once per change of the query.
+    val films = remember(q, iptv.library.version) { if (q.length < 2) emptyList() else app.iptv.library.searchMovies(q, 30) }
+    val shows = remember(q, iptv.library.version) { if (q.length < 2) emptyList() else app.iptv.library.searchSeries(q, 30) }
     val appHits = if (q.isEmpty()) emptyList() else apps.filter { it.label.lowercase().contains(q) }.take(12)
 
     Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {

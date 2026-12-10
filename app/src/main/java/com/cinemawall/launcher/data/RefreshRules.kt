@@ -32,6 +32,7 @@ object RefreshRules {
      * something in it. An error page, an empty reply or an Xtream error
      * object all parse to nothing, and must not wipe a working playlist.
      */
-    fun isUsable(r: M3uParser.Result): Boolean =
-        r.channels.isNotEmpty() || r.movies.isNotEmpty() || r.series.isNotEmpty()
+    fun isUsable(r: M3uParser.Result): Boolean = isUsable(r.channels.size, r.movieCount, r.seriesCount)
+
+    fun isUsable(channels: Int, movies: Int, series: Int): Boolean = channels > 0 || movies > 0 || series > 0
 }

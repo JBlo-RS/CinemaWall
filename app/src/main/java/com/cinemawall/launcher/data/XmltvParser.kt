@@ -14,12 +14,19 @@ import java.util.TimeZone
  */
 object XmltvParser {
 
+    /**
+     * With [onDesc], descriptions are handed to it (channel id, start, text)
+     * and left out of the returned programmes, which keeps them out of memory.
+     */
     fun parse(
         input: InputStream,
         channels: List<Channel>,
         hoursAhead: Int = 36,
         now: Long = System.currentTimeMillis(),
+        onDesc: ((channelId: String, start: Long, desc: String) -> Unit)? = null,
     ): Map<String, List<Programme>> {
+        // The same titles ("News", "Live: …") repeat thousands of times; keep one copy of each.
+        val titles = HashMap<String, String>()
         val from = now - 3 * 3600_000L
         val to = now + hoursAhead * 3600_000L
 
@@ -80,8 +87,13 @@ object XmltvParser {
                         if (stop > from && start < to && stop > start) {
                             val targets = resolved[chId] ?: byTvgId[chId.trim().lowercase()]
                             if (targets != null) {
-                                val p = Programme(start, stop, title?.trim().orEmpty().ifBlank { "Untitled" }, desc?.trim())
-                                for (c in targets) out.getOrPut(c.id) { ArrayList() }.add(p)
+                                val t = title?.trim().orEmpty().ifBlank { "Untitled" }.let { titles.getOrPut(it) { it } }
+                                val d = desc?.trim()
+                                val p = Programme(start, stop, t, if (onDesc == null) d else null)
+                                for (c in targets) {
+                                    out.getOrPut(c.id) { ArrayList() }.add(p)
+                                    if (onDesc != null && !d.isNullOrEmpty()) onDesc(c.id, start, d)
+                                }
                             }
                         }
                     }

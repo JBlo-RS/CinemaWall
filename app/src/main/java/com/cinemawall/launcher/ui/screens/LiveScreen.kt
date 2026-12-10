@@ -164,7 +164,8 @@ fun LiveScreen(nav: Navigator) {
                         if (prog != null) {
                             val tail = if (prog.isOn(now)) " · ${((prog.stop - now) / 60_000L).coerceAtLeast(0)} min left" else ""
                             Text("${clock(prog.start)} – ${clock(prog.stop)}$tail", color = cw.text2, fontSize = 14.sp)
-                            prog.desc?.let {
+                            // Descriptions are kept in the library, not in memory.
+                            remember(channel.id, prog.start) { app.iptv.description(channel, prog) }?.let {
                                 Text(it, color = cw.muted, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 21.sp)
                             }
                         } else {

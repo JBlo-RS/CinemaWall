@@ -1,6 +1,10 @@
 package com.cinemawall.launcher
 
 import android.app.Application
+import android.os.Build
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.memory.MemoryCache
 import com.cinemawall.launcher.data.AppRepository
 import com.cinemawall.launcher.data.IptvRepository
 import com.cinemawall.launcher.data.Prefs
@@ -9,7 +13,21 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 
-class CinemaWallApp : Application() {
+class CinemaWallApp : Application(), ImageLoaderFactory {
+
+    /**
+     * Posters and logos. Before Android 8 (Fire OS 6) decoded pictures count
+     * against the app's own memory limit, so the cache there is kept small and
+     * pictures use 16-bit colour; newer sticks keep them outside that limit.
+     */
+    override fun newImageLoader(): ImageLoader {
+        val old = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+        return ImageLoader.Builder(this)
+            .memoryCache { MemoryCache.Builder(this).maxSizePercent(if (old) 0.08 else 0.15).build() }
+            .allowRgb565(old)
+            .build()
+    }
+
     lateinit var prefs: Prefs
         private set
     lateinit var iptv: IptvRepository
