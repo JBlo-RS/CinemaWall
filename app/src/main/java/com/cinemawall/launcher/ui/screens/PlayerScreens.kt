@@ -107,15 +107,41 @@ fun buildPlayer(context: Context, audioFocus: Boolean = false): ExoPlayer {
         .setConnectTimeoutMs(15_000)
         .setReadTimeoutMs(20_000)
     // If the main hardware decoder can't handle a stream, try the next one
-    // instead of stuttering or failing.
-    val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
-    return ExoPlayer.Builder(context, renderers)
+    // instead of stuttering or failing. The device's own decoders (and Dolby
+    // passthrough to a TV or soundbar) come first; the bundled FFmpeg audio
+    // decoder is used only for sound the device can't play itself.
+    val renderers = DefaultRenderersFactory(context)
+        .setEnableDecoderFallback(true)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+    val player = ExoPlayer.Builder(context, renderers)
         .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
         .setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
             audioFocus,
         )
         .build()
+    // Full-screen players say so when a programme's sound can't be played at
+    // all, rather than showing the picture in silence.
+    if (audioFocus) player.addListener(SilentAudioNotice(context.applicationContext))
+    return player
+}
+
+private class SilentAudioNotice(private val context: Context) : Player.Listener {
+    private var warned: Any? = null
+
+    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+        if (!tracks.containsType(C.TRACK_TYPE_AUDIO) || tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)) return
+        val key = tracks.groups.map { it.mediaTrackGroup }
+        if (warned == key) return
+        warned = key
+        val format = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
+            ?.getTrackFormat(0)?.sampleMimeType?.substringAfter('/')?.uppercase()
+        android.widget.Toast.makeText(
+            context,
+            "This programme's sound" + (format?.let { " ($it)" } ?: "") + " can't be played on this device",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
+    }
 }
 
 /**
