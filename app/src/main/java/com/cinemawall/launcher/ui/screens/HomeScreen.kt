@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -23,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -41,12 +41,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.cinemawall.launcher.CinemaWallApp
+import com.cinemawall.launcher.data.AiLogic
 import com.cinemawall.launcher.data.AppEntry
 import com.cinemawall.launcher.data.Channel
 import com.cinemawall.launcher.data.ChannelFilter
 import com.cinemawall.launcher.data.DisplayNames
 import com.cinemawall.launcher.data.IptvState
 import com.cinemawall.launcher.data.MediaMeta
+import com.cinemawall.launcher.data.NetflixTop10Parser
 import com.cinemawall.launcher.data.Series
 import com.cinemawall.launcher.data.Vod
 import com.cinemawall.launcher.ui.AppShell
@@ -74,7 +76,9 @@ import com.cinemawall.launcher.ui.rememberRowFocus
 import com.cinemawall.launcher.ui.rowFocusGroup
 import com.cinemawall.launcher.ui.rowFocusItem
 import com.cinemawall.launcher.ui.tvFocusable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Apps put in the dock the first time, if installed (in this order). */
 private val defaultDock = listOf(
@@ -114,18 +118,15 @@ fun homeRowChannels(iptv: IptvState, choice: String, favs: List<Channel>): Pair<
 const val FAVOURITES_ROW = "*fav"
 
 private sealed interface HeroTarget {
+    data class TopFilm(val vod: Vod, val entry: NetflixTop10Parser.Entry) : HeroTarget
+    data class TopShow(val series: Series, val entry: NetflixTop10Parser.Entry) : HeroTarget
     data class Film(val vod: Vod) : HeroTarget
     data class Show(val series: Series) : HeroTarget
     data class Live(val channel: Channel) : HeroTarget
 }
 
-private data class FeaturedPick(
-    val id: String,
-    val title: String,
-    val poster: String?,
-    val target: HeroTarget,
-    val open: (Navigator) -> Unit,
-)
+private data class Top10FilmHit(val displayRank: Int, val entry: NetflixTop10Parser.Entry, val vod: Vod)
+private data class Top10SeriesHit(val displayRank: Int, val entry: NetflixTop10Parser.Entry, val series: Series)
 
 @Composable
 fun HomeScreen(nav: Navigator) {
@@ -133,115 +134,127 @@ fun HomeScreen(nav: Navigator) {
     val prefs = app.prefs
     val cw = LocalCw.current
     val iptv by app.iptv.state.collectAsState()
+    val chart by app.top10.chart.collectAsState()
     val apps by app.apps.apps.collectAsState()
     val now = rememberNow()
 
+    LaunchedEffect(Unit) { app.top10.refreshIfStale() }
+
     val favIds = prefs.favourites
+    val hideNoGuide = prefs.hideNoGuide
     val favs = remember(iptv, favIds) { favIds.mapNotNull { iptv.channel(it) } }
     val homeRow = prefs.homeRow
-    val hideNoGuide = prefs.hideNoGuide
     val (rowTitle, liveRow) = remember(iptv, homeRow, favs, hideNoGuide) {
         val (title, all) = homeRowChannels(iptv, homeRow, favs)
         title to (if (hideNoGuide) all.filter { iptv.epg.containsKey(it.id) } else all).take(30)
     }
 
+    val isTmdb = chart.source == "tmdb"
+
+    // Strictly separate: TMDB Top Movies matched only against IPTV Movies
+    val topMovies by produceState<List<Top10FilmHit>>(emptyList(), chart.movies, iptv.library.version) {
+        value = withContext(Dispatchers.IO) {
+            val out = ArrayList<Top10FilmHit>()
+            val seenIds = HashSet<String>()
+            for (e in chart.movies) {
+                if (out.size >= 10) break
+                if (!NetflixTop10Parser.isHomeFriendly(e.searchTitle)) continue
+                val cands = app.iptv.library.searchMovies(e.searchTitle, 25)
+                val best = AiLogic.pickBestMovie(cands, e.searchTitle, e.year, allowForeign = false)
+                if (best != null && seenIds.add(best.id)) {
+                    out.add(Top10FilmHit(out.size + 1, e, best))
+                }
+            }
+            out
+        }
+    }
+
+    // Strictly separate: TMDB Top TV Shows matched only against IPTV Series
+    val topSeries by produceState<List<Top10SeriesHit>>(emptyList(), chart.series, iptv.library.version) {
+        value = withContext(Dispatchers.IO) {
+            val out = ArrayList<Top10SeriesHit>()
+            val seenIds = HashSet<String>()
+            for (e in chart.series) {
+                if (out.size >= 10) break
+                if (!NetflixTop10Parser.isHomeFriendly(e.searchTitle)) continue
+                val cands = app.iptv.library.searchSeries(e.searchTitle, 25)
+                val best = AiLogic.pickBestSeries(cands, e.searchTitle, allowForeign = false)
+                if (best != null && seenIds.add(best.id)) {
+                    out.add(Top10SeriesHit(out.size + 1, e, best))
+                }
+            }
+            out
+        }
+    }
+
     val englishOnly = prefs.englishVodOnly
-    val recentSeries = remember(iptv.library.version, englishOnly) {
-        if (englishOnly) app.iptv.library.recentEnglishSeries(10) else app.iptv.library.recentSeries(10)
-    }
     val recentFilms = remember(iptv.library.version, englishOnly) {
-        if (englishOnly) app.iptv.library.recentEnglishMovies(20) else app.iptv.library.recentMovies(20)
+        if (englishOnly) app.iptv.library.recentEnglishMovies(18) else app.iptv.library.recentMovies(18)
     }
-    val resume = prefs.resumeList()
+    val recentSeries = remember(iptv.library.version, englishOnly) {
+        if (englishOnly) app.iptv.library.recentEnglishSeries(18) else app.iptv.library.recentSeries(18)
+    }
 
-    // Watchlist items resolved from the SQLite library
+    // Strictly separate Continue Watching rows (never mix Movies and Series)
+    val resumeAll = prefs.resumeList()
+    val resumeMovies = remember(resumeAll) { resumeAll.filter { it.seriesId == null } }
+    val resumeSeries = remember(resumeAll) { resumeAll.filter { it.seriesId != null } }
+
+    // Strictly separate Watchlist rows (never mix Movies and Series)
     val watchIds = prefs.watchlist
-    val watchlistItems = remember(iptv.library.version, watchIds) {
-        watchIds.mapNotNull { id ->
-            when {
-                id.startsWith("xm:") -> app.iptv.library.movie(id)?.let { m ->
-                    FeaturedPick(m.id, m.title, m.poster, HeroTarget.Film(m)) { it.go(Route.MovieDetail(m.id)) }
-                }
-                id.startsWith("xs:") -> app.iptv.library.seriesById(id)?.let { s ->
-                    FeaturedPick(s.id, s.title, s.poster, HeroTarget.Show(s)) { it.go(Route.SeriesDetail(s.id)) }
-                }
-                else -> null
-            }
-        }
+    val watchlistMovies = remember(iptv.library.version, watchIds) {
+        watchIds.filter { it.startsWith("xm:") }.mapNotNull { app.iptv.library.movie(it) }
     }
-
-    // NexTV "#1, #2, #3..." Featured row: latest series first (or movies if no series)
-    val featured = remember(recentSeries, recentFilms) {
-        val list = ArrayList<FeaturedPick>(10)
-        recentSeries.take(8).forEach { s ->
-            list.add(FeaturedPick(s.id, s.title, s.poster, HeroTarget.Show(s)) { it.go(Route.SeriesDetail(s.id)) })
-        }
-        if (list.size < 10) {
-            recentFilms.take(10 - list.size).forEach { m ->
-                list.add(FeaturedPick(m.id, m.title, m.poster, HeroTarget.Film(m)) { it.go(Route.MovieDetail(m.id)) })
-            }
-        }
-        list
-    }
-
-    // Lightly prefetch widescreen backdrops for the first 3 visible featured cards so Home stays snappy
-    val cardBackdrops = remember { mutableStateMapOf<String, String>() }
-    LaunchedEffect(featured) {
-        featured.take(3).forEach { item ->
-            val cached = app.iptv.cachedMeta(item.id)
-            if (cached?.backdrop != null) {
-                cardBackdrops[item.id] = cached.backdrop
-            } else {
-                val meta = app.iptv.mediaMeta(item.id)
-                if (!meta.backdrop.isNullOrBlank()) cardBackdrops[item.id] = meta.backdrop
-            }
-        }
+    val watchlistSeries = remember(iptv.library.version, watchIds) {
+        watchIds.filter { it.startsWith("xs:") }.mapNotNull { app.iptv.library.seriesById(it) }
     }
 
     val pinned = prefs.pinned
     val hiddenApps = prefs.hidden
     val dock = remember(apps, pinned, hiddenApps) { dockApps(apps, pinned, hiddenApps) }
 
-    var hero by remember(featured, liveRow) {
+    var hero by remember(topMovies.isNotEmpty(), topSeries.isNotEmpty(), recentFilms.isNotEmpty(), liveRow.isNotEmpty()) {
         mutableStateOf<HeroTarget?>(
-            featured.firstOrNull()?.target
+            topMovies.firstOrNull()?.let { HeroTarget.TopFilm(it.vod, it.entry) }
+                ?: topSeries.firstOrNull()?.let { HeroTarget.TopShow(it.series, it.entry) }
                 ?: recentFilms.firstOrNull()?.let { HeroTarget.Film(it) }
                 ?: liveRow.firstOrNull()?.let { HeroTarget.Live(it) }
         )
     }
 
-    // Fetch rich NexTV metadata (widescreen backdrop, rating, release date, synopsis) for the focused hero item
-    val heroId = when (val h = hero) {
+    val heroMetaId = when (val h = hero) {
         is HeroTarget.Film -> h.vod.id
         is HeroTarget.Show -> h.series.id
         else -> null
     }
-    val heroMeta by produceState<MediaMeta?>(heroId?.let { app.iptv.cachedMeta(it) }, heroId) {
-        if (heroId == null) {
+    val heroMeta by produceState<MediaMeta?>(heroMetaId?.let { app.iptv.cachedMeta(it) }, heroMetaId) {
+        if (heroMetaId == null) {
             value = null
         } else {
-            value = app.iptv.cachedMeta(heroId)
-            delay(280) // wait for D-pad to settle before hitting the network
-            val loaded = app.iptv.mediaMeta(heroId)
-            value = loaded
-            if (!loaded.backdrop.isNullOrBlank()) cardBackdrops[heroId] = loaded.backdrop
+            value = app.iptv.cachedMeta(heroMetaId)
+            delay(280)
+            value = app.iptv.mediaMeta(heroMetaId)
         }
     }
 
-    val featuredRF = rememberRowFocus()
+    val topMoviesRF = rememberRowFocus()
+    val topSeriesRF = rememberRowFocus()
     val liveRF = rememberRowFocus()
     val appsRF = rememberRowFocus()
     val firstFocus = remember { FocusRequester() }
-    AutoFocus(firstFocus)
+    AutoFocus(firstFocus, topMovies.isNotEmpty() to topSeries.isNotEmpty())
 
-    // Resolve full-bleed hero backdrop image
     val heroBackdropUrl: String? = when (val h = hero) {
-        is HeroTarget.Film -> heroMeta?.backdrop ?: cardBackdrops[h.vod.id] ?: h.vod.poster
-        is HeroTarget.Show -> heroMeta?.backdrop ?: cardBackdrops[h.series.id] ?: h.series.poster
+        is HeroTarget.TopFilm -> h.entry.backdrop.ifBlank { h.vod.poster }
+        is HeroTarget.TopShow -> h.entry.backdrop.ifBlank { h.series.poster }
+        is HeroTarget.Film -> heroMeta?.backdrop ?: h.vod.poster
+        is HeroTarget.Show -> heroMeta?.backdrop ?: h.series.poster
         is HeroTarget.Live -> h.channel.logo
         null -> null
     }
     val heroSeed = when (val h = hero) {
+        is HeroTarget.TopFilm -> h.entry.title
+        is HeroTarget.TopShow -> h.entry.title
         is HeroTarget.Film -> h.vod.title
         is HeroTarget.Show -> h.series.title
         is HeroTarget.Live -> h.channel.name
@@ -266,7 +279,6 @@ fun HomeScreen(nav: Navigator) {
                         contentScale = if (hero is HeroTarget.Live) ContentScale.Fit else ContentScale.Crop,
                     )
                 }
-                // Left-to-right cinema feather into pure black
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.horizontalGradient(
@@ -277,7 +289,6 @@ fun HomeScreen(nav: Navigator) {
                         )
                     )
                 )
-                // Bottom-to-top cinema feather into pure black
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
@@ -290,30 +301,78 @@ fun HomeScreen(nav: Navigator) {
                 )
             }
 
-            // ----- Foreground layout (left padding keeps icons clear) -----
-            Column(Modifier.fillMaxSize().padding(start = 74.dp, end = 36.dp, top = 40.dp, bottom = 18.dp)) {
-                // ----- Hero text & NexTV frosted metadata pills -----
+            Column(Modifier.fillMaxSize().padding(start = 74.dp, end = 36.dp, top = 36.dp, bottom = 18.dp)) {
+                // ----- Hero Info (Official PNG Title Logo + Synopsis + Frosted Glass Pills) -----
                 Column(
-                    Modifier.height(236.dp).widthIn(max = 600.dp),
+                    Modifier.height(232.dp).widthIn(max = 600.dp),
                     verticalArrangement = Arrangement.Bottom,
                 ) {
                     when (val h = hero) {
+                        is HeroTarget.TopFilm -> {
+                            val quality = DisplayNames.qualityTag("${h.vod.title} ${h.vod.group}")
+                            HeroTitleOrLogo(DisplayNames.cleanTitle(h.entry.searchTitle), h.entry.logo)
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                h.entry.synopsis.ifBlank { DisplayNames.cleanGroup(h.vod.group) },
+                                color = Color(0xFFD6DAE4), fontSize = 14.sp, lineHeight = 20.sp,
+                                maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                GlassMetaPill("My library")
+                                if (h.entry.rating.isNotBlank()) GlassMetaPill(if (isTmdb) "★ ${h.entry.rating}" else h.entry.rating, highlight = true)
+                                val datePill = h.entry.releaseDate.ifBlank { h.entry.year }
+                                if (datePill.isNotBlank()) GlassMetaPill(datePill)
+                                if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
+                            }
+                        }
+                        is HeroTarget.TopShow -> {
+                            val quality = DisplayNames.qualityTag("${h.series.title} ${h.series.group}")
+                            HeroTitleOrLogo(DisplayNames.cleanTitle(h.entry.searchTitle), h.entry.logo)
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                h.entry.synopsis.ifBlank { DisplayNames.cleanGroup(h.series.group) },
+                                color = Color(0xFFD6DAE4), fontSize = 14.sp, lineHeight = 20.sp,
+                                maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                GlassMetaPill("My library")
+                                if (h.entry.rating.isNotBlank()) GlassMetaPill(if (isTmdb) "★ ${h.entry.rating}" else h.entry.rating, highlight = true)
+                                val datePill = h.entry.releaseDate.ifBlank { h.entry.year }
+                                if (datePill.isNotBlank()) GlassMetaPill(datePill)
+                                if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
+                            }
+                        }
+                        is HeroTarget.Film -> {
+                            val cleanTitle = DisplayNames.cleanTitle(h.vod.title)
+                            val quality = DisplayNames.qualityTag("${h.vod.title} ${h.vod.group}")
+                            HeroTitleOrLogo(cleanTitle, "")
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                heroMeta?.plot ?: heroMeta?.genre ?: DisplayNames.cleanGroup(h.vod.group).ifBlank { "Movie in your library" },
+                                color = Color(0xFFD2D6E0), fontSize = 14.sp, lineHeight = 20.sp,
+                                maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                GlassMetaPill("My library")
+                                heroMeta?.rating?.let { GlassMetaPill("★ $it", highlight = true) }
+                                (heroMeta?.releaseDate ?: h.vod.year)?.let { GlassMetaPill(it) }
+                                if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
+                            }
+                        }
                         is HeroTarget.Show -> {
                             val cleanTitle = DisplayNames.cleanTitle(h.series.title)
                             val quality = DisplayNames.qualityTag("${h.series.title} ${h.series.group}")
-                            Text(
-                                cleanTitle.uppercase(),
-                                color = Color.White, fontSize = 42.sp, lineHeight = 44.sp,
-                                fontFamily = DisplayFont, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            )
+                            HeroTitleOrLogo(cleanTitle, "")
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 heroMeta?.plot ?: heroMeta?.genre ?: DisplayNames.cleanGroup(h.series.group).ifBlank { "Series in your library" },
                                 color = Color(0xFFD2D6E0), fontSize = 14.sp, lineHeight = 20.sp,
                                 maxLines = 3, overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(Modifier.height(14.dp))
+                            Spacer(Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 GlassMetaPill("My library")
                                 heroMeta?.rating?.let { GlassMetaPill("★ $it", highlight = true) }
@@ -321,50 +380,19 @@ fun HomeScreen(nav: Navigator) {
                                 if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
                             }
                         }
-                        is HeroTarget.Film -> {
-                            val cleanTitle = DisplayNames.cleanTitle(h.vod.title)
-                            val quality = DisplayNames.qualityTag("${h.vod.title} ${h.vod.group}")
-                            Text(
-                                cleanTitle.uppercase(),
-                                color = Color.White, fontSize = 42.sp, lineHeight = 44.sp,
-                                fontFamily = DisplayFont, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                heroMeta?.plot ?: heroMeta?.genre ?: DisplayNames.cleanGroup(h.vod.group).ifBlank { "Film in your library" },
-                                color = Color(0xFFD2D6E0), fontSize = 14.sp, lineHeight = 20.sp,
-                                maxLines = 3, overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                GlassMetaPill("My library")
-                                heroMeta?.rating?.let { GlassMetaPill("★ $it", highlight = true) }
-                                (heroMeta?.releaseDate ?: h.vod.year)?.let { GlassMetaPill(it) }
-                                heroMeta?.duration?.let { GlassMetaPill(it) }
-                                if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
-                            }
-                        }
                         is HeroTarget.Live -> {
                             val cleanName = DisplayNames.cleanChannel(h.channel.name)
                             val quality = DisplayNames.qualityTag(h.channel.name)
                             val prog = iptv.nowOn(h.channel, now)
-                            val desc = remember(h.channel.id, prog?.start) {
-                                prog?.let { app.iptv.description(h.channel, it) }
-                            }
-                            Text(
-                                (prog?.title ?: cleanName).uppercase(),
-                                color = Color.White, fontSize = 40.sp, lineHeight = 44.sp,
-                                fontFamily = DisplayFont, fontWeight = FontWeight.Black,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            )
+                            val desc = remember(h.channel.id, prog?.start) { prog?.let { app.iptv.description(h.channel, it) } }
+                            HeroTitleOrLogo(prog?.title ?: cleanName, "")
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 desc ?: if (prog != null) "${clock(prog.start)} – ${clock(prog.stop)} on $cleanName" else "Live on $cleanName",
                                 color = Color(0xFFD2D6E0), fontSize = 14.sp, lineHeight = 20.sp,
                                 maxLines = 3, overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(Modifier.height(14.dp))
+                            Spacer(Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 LiveBadge()
                                 GlassMetaPill(cleanName)
@@ -372,10 +400,7 @@ fun HomeScreen(nav: Navigator) {
                             }
                         }
                         null -> {
-                            Text(
-                                "CINEMA WALL", color = Color.White, fontSize = 44.sp,
-                                fontFamily = DisplayFont, fontWeight = FontWeight.Black,
-                            )
+                            Text("CINEMA WALL", color = Color.White, fontSize = 44.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Black)
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 if (!prefs.hasSource) "Add your IPTV playlist in Settings to bring live TV, films and series here."
@@ -390,9 +415,9 @@ fun HomeScreen(nav: Navigator) {
                     }
                 }
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(22.dp))
 
-                // ----- NexTV Horizontal Discovery Rows -----
+                // ----- Discovery Rows (Movies & Series ALWAYS strictly separate!) -----
                 Column(
                     Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -400,37 +425,76 @@ fun HomeScreen(nav: Navigator) {
                     var focusGiven = false
                     fun takeFocus(): Modifier = if (!focusGiven) { focusGiven = true; Modifier.focusRequester(firstFocus) } else Modifier
 
-                    if (featured.isNotEmpty()) {
+                    if (topMovies.isNotEmpty()) {
                         val rowFocus = takeFocus()
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SectionTitle("Top picks in your library")
+                            SectionTitle(if (isTmdb) "TMDB's top movies of the week" else "Netflix UK · Top 10 movies")
                             LazyRow(
-                                modifier = Modifier.bleed().rowFocusGroup(featuredRF),
+                                modifier = Modifier.bleed().rowFocusGroup(topMoviesRF),
                                 contentPadding = RowPad,
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
-                                itemsIndexed(featured, key = { _, f -> "feat-" + f.id }) { i, f ->
+                                itemsIndexed(topMovies, key = { _, hit -> "topm-" + hit.vod.id }) { i, hit ->
                                     RankedBackdropCard(
-                                        rank = i + 1,
-                                        title = f.title,
-                                        imageUrl = cardBackdrops[f.id] ?: f.poster,
-                                        modifier = (if (i == 0) rowFocus else Modifier).rowFocusItem(featuredRF, i),
-                                        onFocus = { hero = f.target },
-                                    ) { f.open(nav) }
+                                        rank = hit.displayRank,
+                                        title = hit.entry.searchTitle,
+                                        imageUrl = hit.entry.backdrop.ifBlank { hit.vod.poster },
+                                        modifier = (if (i == 0) rowFocus else Modifier).rowFocusItem(topMoviesRF, i),
+                                        onFocus = { hero = HeroTarget.TopFilm(hit.vod, hit.entry) },
+                                    ) { nav.go(Route.MovieDetail(hit.vod.id)) }
                                 }
                             }
                         }
                     }
 
-                    if (resume.isNotEmpty()) {
-                        val resumeFocus = takeFocus()
+                    if (topSeries.isNotEmpty()) {
+                        val rowFocus = takeFocus()
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SectionTitle("Continue watching")
+                            SectionTitle(if (isTmdb) "TMDB's top TV shows of the week" else "Netflix UK · Top 10 TV shows")
+                            LazyRow(
+                                modifier = Modifier.bleed().rowFocusGroup(topSeriesRF),
+                                contentPadding = RowPad,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                itemsIndexed(topSeries, key = { _, hit -> "tops-" + hit.series.id }) { i, hit ->
+                                    RankedBackdropCard(
+                                        rank = hit.displayRank,
+                                        title = hit.entry.searchTitle,
+                                        imageUrl = hit.entry.backdrop.ifBlank { hit.series.poster },
+                                        modifier = (if (i == 0) rowFocus else Modifier).rowFocusItem(topSeriesRF, i),
+                                        onFocus = { hero = HeroTarget.TopShow(hit.series, hit.entry) },
+                                    ) { nav.go(Route.SeriesDetail(hit.series.id)) }
+                                }
+                            }
+                        }
+                    }
+
+                    if (resumeMovies.isNotEmpty()) {
+                        val rowFocus = takeFocus()
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("Continue watching · Movies")
                             LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                itemsIndexed(resume, key = { _, r -> r.key }) { i, r ->
+                                itemsIndexed(resumeMovies, key = { _, r -> r.key }) { i, r ->
                                     WideCard(
                                         r.title, r.subtitle, r.art, r.progress,
-                                        modifier = if (i == 0) resumeFocus else Modifier,
+                                        modifier = if (i == 0) rowFocus else Modifier,
+                                    ) {
+                                        nav.go(Route.PlayVod(r.key, r.title, r.subtitle, r.url, r.art, null))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (resumeSeries.isNotEmpty()) {
+                        val rowFocus = takeFocus()
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("Continue watching · Series")
+                            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                itemsIndexed(resumeSeries, key = { _, r -> r.key }) { i, r ->
+                                    WideCard(
+                                        r.title, r.subtitle, r.art, r.progress,
+                                        modifier = if (i == 0) rowFocus else Modifier,
                                     ) {
                                         nav.go(Route.PlayVod(r.key, r.title, r.subtitle, r.url, r.art, r.seriesId))
                                     }
@@ -439,18 +503,35 @@ fun HomeScreen(nav: Navigator) {
                         }
                     }
 
-                    if (watchlistItems.isNotEmpty()) {
+                    if (watchlistMovies.isNotEmpty()) {
                         val wlFocus = takeFocus()
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SectionTitle("My watchlist")
+                            SectionTitle("Watchlist · Movies")
                             LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                itemsIndexed(watchlistItems, key = { _, w -> "wl-" + w.id }) { i, w ->
+                                itemsIndexed(watchlistMovies, key = { _, m -> "wlm-" + m.id }) { i, m ->
                                     PosterCard(
-                                        w.title, w.poster, null,
+                                        m.title, m.poster, m.year,
                                         modifier = if (i == 0) wlFocus else Modifier,
                                         width = 136.dp,
-                                        onFocus = { hero = w.target },
-                                    ) { w.open(nav) }
+                                        onFocus = { hero = HeroTarget.Film(m) },
+                                    ) { nav.go(Route.MovieDetail(m.id)) }
+                                }
+                            }
+                        }
+                    }
+
+                    if (watchlistSeries.isNotEmpty()) {
+                        val wlFocus = takeFocus()
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("Watchlist · Series")
+                            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                itemsIndexed(watchlistSeries, key = { _, s -> "wls-" + s.id }) { i, s ->
+                                    PosterCard(
+                                        s.title, s.poster, null,
+                                        modifier = if (i == 0) wlFocus else Modifier,
+                                        width = 136.dp,
+                                        onFocus = { hero = HeroTarget.Show(s) },
+                                    ) { nav.go(Route.SeriesDetail(s.id)) }
                                 }
                             }
                         }
@@ -468,6 +549,23 @@ fun HomeScreen(nav: Navigator) {
                                         width = 136.dp,
                                         onFocus = { hero = HeroTarget.Film(m) },
                                     ) { nav.go(Route.MovieDetail(m.id)) }
+                                }
+                            }
+                        }
+                    }
+
+                    if (recentSeries.isNotEmpty()) {
+                        val seriesFocus = takeFocus()
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("Latest series")
+                            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                itemsIndexed(recentSeries, key = { _, s -> s.id }) { i, s ->
+                                    PosterCard(
+                                        s.title, s.poster, if (s.episodeCount == 0) null else "${s.episodeCount} eps",
+                                        modifier = if (i == 0) seriesFocus else Modifier,
+                                        width = 136.dp,
+                                        onFocus = { hero = HeroTarget.Show(s) },
+                                    ) { nav.go(Route.SeriesDetail(s.id)) }
                                 }
                             }
                         }
@@ -526,5 +624,26 @@ fun HomeScreen(nav: Navigator) {
                 }
             }
         }
+    }
+}
+
+/** Shows the official transparent PNG title logo if available, or bold uppercase typography. */
+@Composable
+private fun HeroTitleOrLogo(title: String, logoUrl: String) {
+    if (logoUrl.isNotBlank()) {
+        AsyncImage(
+            model = logoUrl,
+            contentDescription = title,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomStart,
+            modifier = Modifier.heightIn(max = 86.dp).widthIn(max = 380.dp),
+        )
+    } else {
+        Text(
+            title.uppercase(),
+            color = Color.White, fontSize = 42.sp, lineHeight = 44.sp,
+            fontFamily = DisplayFont, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
     }
 }

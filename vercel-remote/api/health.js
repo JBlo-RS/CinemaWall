@@ -17,6 +17,7 @@ export default function handler(req, res) {
     ok: true,
     service: 'CinemaWall AI Concierge',
     aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    tmdbConfigured: Boolean(process.env.TMDB_API_KEY || process.env.TMDB_READ_ACCESS_TOKEN),
     model: process.env.GEMINI_MODEL || DEFAULT_MODEL,
   });
 }

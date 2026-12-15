@@ -323,17 +323,24 @@ fun SearchScreen(nav: Navigator) {
                         }
                     }
                 }
-                if (films.isNotEmpty() || shows.isNotEmpty()) {
+                if (films.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionTitle("Films & series")
+                        SectionTitle("Movies")
                         LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            itemsIndexed(shows, key = { _, s -> s.id }) { _, s ->
-                                PosterCard(s.title, s.poster, "Series", width = 112.dp) { nav.go(Route.SeriesDetail(s.id)) }
-                            }
                             itemsIndexed(films, key = { _, m -> m.id }) { _, m ->
-                                PosterCard(m.title, m.poster, m.year ?: "Film", width = 120.dp) {
+                                PosterCard(m.title, m.poster, m.year ?: "Film", width = 124.dp) {
                                     nav.go(Route.MovieDetail(m.id))
                                 }
+                            }
+                        }
+                    }
+                }
+                if (shows.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SectionTitle("Series")
+                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            itemsIndexed(shows, key = { _, s -> s.id }) { _, s ->
+                                PosterCard(s.title, s.poster, "Series", width = 124.dp) { nav.go(Route.SeriesDetail(s.id)) }
                             }
                         }
                     }

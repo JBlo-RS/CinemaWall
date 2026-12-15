@@ -41,6 +41,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -253,8 +256,8 @@ fun LiveScreen(nav: Navigator) {
                                     )
                                 }
                                 Text(
-                                    if (isPlayingThis) "OK for full screen  ·  ≡ Menu for groups & favourites"
-                                    else "OK to play in preview  ·  ≡ Menu for groups & favourites",
+                                    if (isPlayingThis) "OK for full screen  ·  ◀ past logo (or hold OK) for groups & favourites"
+                                    else "OK to play in preview  ·  ◀ past logo (or hold OK) for groups & favourites",
                                     color = cw.muted, fontSize = 12.sp,
                                 )
                             }
@@ -472,7 +475,7 @@ private fun LiveGroupsDrawer(
                 }
             }
         }
-        Text("Press Back to close", color = Color(0xFF7D8496), fontSize = 12.sp)
+        Text("Press Back to close  ·  ◀ from any channel logo to reopen", color = Color(0xFF7D8496), fontSize = 11.sp)
     }
 }
 
@@ -504,6 +507,14 @@ private fun NexEpgRow(
             Modifier.width(CHANNEL_COL.dp).fillMaxHeight()
                 .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
                 .onFocusChanged { chFocused = it.isFocused }
+                .onPreviewKeyEvent { e ->
+                    // Samsung One Remote & any CEC remote: pressing Left from the channel logo
+                    // opens the Channel Groups & Favourites drawer right where you are!
+                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
+                        onMenu()
+                        true
+                    } else false
+                }
                 .tvFocusable(RoundedCornerShape(8.dp), scale = 1.02f, ring = false, onFocus = { onSelect(null) }, onMenu = onMenu, onClick = onPlay)
                 .background(if (chFocused) Color.White else if (isPlaying) Color(0xFF2E3342) else tint)
                 .border(if (isPlaying && !chFocused) 1.dp else 0.dp, if (isPlaying && !chFocused) LocalCw.current.accent else Color.Transparent, RoundedCornerShape(8.dp))

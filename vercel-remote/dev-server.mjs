@@ -8,6 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import conciergeHandler from './api/concierge.js';
 import healthHandler from './api/health.js';
+import top10Handler from './api/top10.js';
+import tmdbHandler from './api/tmdb.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -49,6 +51,16 @@ const server = http.createServer((req, res) => {
 
   if (urlPath === '/api/health') {
     healthHandler(req, wrapRes(res));
+    return;
+  }
+
+  if (urlPath === '/api/top10') {
+    top10Handler(req, wrapRes(res));
+    return;
+  }
+
+  if (urlPath === '/api/tmdb') {
+    tmdbHandler(req, wrapRes(res));
     return;
   }
 

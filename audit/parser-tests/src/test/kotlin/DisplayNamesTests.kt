@@ -75,4 +75,70 @@ class DisplayNamesTests {
         assertFalse(DisplayNames.isEnglishGroup("ES | PELICULAS 4K"))
         assertTrue(DisplayNames.isEnglishGroup("UK | NETFLIX SERIES"))
     }
+
+    @Test fun `NetflixTop10Parser parses Tudum HTML and filters kids clutter`() {
+        val sample = """
+            <div data-uia="top10-card-logo"><img src="https://dnm.nflximg.net/logo.png" alt="Black Doves: Season 2"/></div>
+            "storyArt":{"urls":[{"height":675,"url":"https://dnm.nflximg.net/bd.jpg","width":1200}]},
+            "top10Video":{"__typename":"Top10PulseVideo","title":"Black Doves: Season 2","videoId":81775952,"shortSynopsis":"Spy thriller in London.","runtimeSeconds":null,"releaseYear":2026,"parentShow":{"__typename":"Top10PulseVideo","title":"Black Doves"},"number":2,"maturityRating":"15"}
+        """.trimIndent()
+        val parsed = NetflixTop10Parser.parseTudumHtml(sample)
+        assertEquals(1, parsed.size)
+        assertEquals("Black Doves", parsed[0].searchTitle)
+        assertEquals("https://dnm.nflximg.net/bd.jpg", parsed[0].backdrop)
+        assertEquals("https://dnm.nflximg.net/logo.png", parsed[0].logo)
+        assertEquals("2026", parsed[0].year)
+        assertEquals("15", parsed[0].rating)
+
+        assertFalse(NetflixTop10Parser.isHomeFriendly("Cocomelon", "EN | Kids"))
+        assertFalse(NetflixTop10Parser.isHomeFriendly("Danny Go!", "Series"))
+        assertFalse(NetflixTop10Parser.isHomeFriendly("UFC 310", "Sports PPV"))
+        assertTrue(NetflixTop10Parser.isHomeFriendly("Black Doves", "EN | Netflix Series"))
+    }
+
+    @Test fun `NetflixTop10Parser parses TMDB chart JSON with separate movies and series`() {
+        val json = """
+            {
+              "ok": true,
+              "source": "tmdb",
+              "movies": [
+                {
+                  "rank": 1,
+                  "title": "Dune: Part Two",
+                  "searchTitle": "Dune: Part Two",
+                  "synopsis": "Paul Atreides unites with the Fremen.",
+                  "year": "2024",
+                  "releaseDate": "March 2024",
+                  "rating": "8.2",
+                  "backdrop": "https://image.tmdb.org/t/p/w1280/dune.jpg",
+                  "logo": "https://image.tmdb.org/t/p/w500/dune-logo.png"
+                }
+              ],
+              "series": [
+                {
+                  "rank": 1,
+                  "title": "The Acolyte",
+                  "searchTitle": "The Acolyte",
+                  "synopsis": "An investigation into a shocking crime spree.",
+                  "year": "2024",
+                  "releaseDate": "June 2024",
+                  "rating": "6.0",
+                  "backdrop": "https://image.tmdb.org/t/p/w1280/acolyte.jpg",
+                  "logo": "https://image.tmdb.org/t/p/w500/acolyte-logo.png"
+                }
+              ]
+            }
+        """.trimIndent()
+        val chart = NetflixTop10Parser.parseChartJson(json)
+        assertEquals("tmdb", chart.source)
+        assertEquals(1, chart.movies.size)
+        assertEquals(1, chart.series.size)
+        assertEquals("Dune: Part Two", chart.movies[0].title)
+        assertEquals("March 2024", chart.movies[0].releaseDate)
+        assertEquals("8.2", chart.movies[0].rating)
+        assertEquals("https://image.tmdb.org/t/p/w500/dune-logo.png", chart.movies[0].logo)
+        assertEquals("The Acolyte", chart.series[0].title)
+        assertEquals("June 2024", chart.series[0].releaseDate)
+        assertEquals("https://image.tmdb.org/t/p/w1280/acolyte.jpg", chart.series[0].backdrop)
+    }
 }

@@ -296,8 +296,8 @@ class Library(context: Context) {
     fun recentMovies(n: Int): List<Vod> = query("SELECT $MOVIE_COLS FROM movies ORDER BY added DESC, rowid LIMIT $n", null, ::readMovie)
 
     fun recentEnglishMovies(n: Int): List<Vod> {
-        val pool = query("SELECT $MOVIE_COLS FROM movies ORDER BY added DESC, rowid LIMIT ${(n * 25).coerceIn(200, 600)}", null, ::readMovie)
-        val english = pool.filter { DisplayNames.isEnglishMedia(it.title, it.group) }
+        val pool = query("SELECT $MOVIE_COLS FROM movies ORDER BY added DESC, rowid LIMIT ${(n * 30).coerceIn(250, 700)}", null, ::readMovie)
+        val english = pool.filter { DisplayNames.isEnglishMedia(it.title, it.group) && NetflixTop10Parser.isHomeFriendly(it.title, it.group) }
         val explicit = english.filter { DisplayNames.hasExplicitEnglishTag(it.title, it.group) }
         return if (explicit.size >= n) explicit.take(n) else (explicit + english.filter { it !in explicit }).take(n)
     }
@@ -307,10 +307,10 @@ class Library(context: Context) {
     }
 
     fun recentEnglishSeries(n: Int): List<Series> {
-        val pool = query("SELECT $SERIES_COLS FROM series ORDER BY added DESC, rowid LIMIT ${(n * 30).coerceIn(200, 600)}", null) {
+        val pool = query("SELECT $SERIES_COLS FROM series ORDER BY added DESC, rowid LIMIT ${(n * 35).coerceIn(250, 700)}", null) {
             readSeries(it, withEpisodes = false)
         }
-        val english = pool.filter { DisplayNames.isEnglishMedia(it.title, it.group) }
+        val english = pool.filter { DisplayNames.isEnglishMedia(it.title, it.group) && NetflixTop10Parser.isHomeFriendly(it.title, it.group) }
         val explicit = english.filter { DisplayNames.hasExplicitEnglishTag(it.title, it.group) }
         return if (explicit.size >= n) explicit.take(n) else (explicit + english.filter { it !in explicit }).take(n)
     }

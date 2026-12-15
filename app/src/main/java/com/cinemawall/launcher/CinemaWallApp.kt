@@ -10,6 +10,7 @@ import com.cinemawall.launcher.data.AppRepository
 import com.cinemawall.launcher.data.IptvRepository
 import com.cinemawall.launcher.data.Prefs
 import com.cinemawall.launcher.data.RemoteControl
+import com.cinemawall.launcher.data.Top10Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,8 @@ class CinemaWallApp : Application(), ImageLoaderFactory {
         private set
     lateinit var ai: AiConcierge
         private set
+    lateinit var top10: Top10Store
+        private set
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -64,9 +67,11 @@ class CinemaWallApp : Application(), ImageLoaderFactory {
         apps = AppRepository(this, scope)
         remote = RemoteControl(this, prefs, iptv, scope)
         ai = AiConcierge(prefs, iptv)
+        top10 = Top10Store(this, prefs, scope)
         iptv.start()
         apps.reload()
         remote.start()
+        top10.refreshIfStale()
     }
 
     companion object {
