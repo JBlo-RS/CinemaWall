@@ -81,6 +81,10 @@ class Navigator {
     var movieGroup: String? = null
     var seriesGroup: String? = null
 
+    /** Last focused row & item on Home (0 = TMDB Movies, 1 = TMDB TV) so Back returns right where you left off. */
+    var homeRow: Int = 0
+    var homeIndex: Int = 0
+
     /** Back from full-screen live TV: always land on the TV guide. */
     fun leavePlayer() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)

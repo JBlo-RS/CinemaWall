@@ -67,7 +67,7 @@ class CinemaWallApp : Application(), ImageLoaderFactory {
         apps = AppRepository(this, scope)
         remote = RemoteControl(this, prefs, iptv, scope)
         ai = AiConcierge(prefs, iptv)
-        top10 = Top10Store(this, prefs, scope)
+        top10 = Top10Store(this, prefs, iptv, scope)
         iptv.start()
         apps.reload()
         remote.start()

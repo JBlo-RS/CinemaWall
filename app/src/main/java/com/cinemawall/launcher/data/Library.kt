@@ -323,6 +323,59 @@ class Library(context: Context) {
             readSeries(it, withEpisodes = false)
         }
 
+    /**
+     * Matches up to ~20 titles in ONE single table scan (no ORDER BY sort, English-only)
+     * instead of N separate full-table scans on Firestick flash storage.
+     */
+    fun searchMoviesBatch(queries: List<String>, perQueryCap: Int = 50): Map<String, List<Vod>> =
+        searchBatch("movies", MOVIE_COLS, queries, perQueryCap, ::readMovie)
+
+    fun searchSeriesBatch(queries: List<String>, perQueryCap: Int = 50): Map<String, List<Series>> =
+        searchBatch("series", SERIES_COLS, queries, perQueryCap) { readSeries(it, withEpisodes = false) }
+
+    private fun <T> searchBatch(
+        table: String,
+        cols: String,
+        queries: List<String>,
+        perQueryCap: Int,
+        read: (Cursor) -> T,
+    ): Map<String, List<T>> {
+        val clean = queries.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (clean.isEmpty()) return emptyMap()
+        val lowered = clean.map { it.lowercase() }
+        val shortRegex = lowered.map { q -> if (q.length <= 3) Regex("""\b${Regex.escape(q)}\b""") else null }
+        val where = clean.joinToString(" OR ") { "tl LIKE ? ESCAPE '\\'" }
+        val args = clean.map { like(it) }.toTypedArray()
+        val buckets = Array(clean.size) { ArrayList<T>() }
+        var remaining = clean.size
+        try {
+            db.rawQuery("SELECT $cols FROM $table WHERE $where", args).use { c ->
+                while (c.moveToNext() && remaining > 0) {
+                    val title = c.getString(1)
+                    val grp = c.getString(3)
+                    if (!DisplayNames.isEnglishMedia(title, grp)) continue
+                    val tl = title.lowercase()
+                    var item: T? = null
+                    for (i in lowered.indices) {
+                        val b = buckets[i]
+                        if (b.size >= perQueryCap) continue
+                        val q = lowered[i]
+                        if (!tl.contains(q)) continue
+                        val rx = shortRegex[i]
+                        if (rx != null && !rx.containsMatchIn(tl)) continue
+                        val resolved = item ?: read(c).also { item = it }
+                        b.add(resolved)
+                        if (b.size >= perQueryCap) remaining--
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        val out = LinkedHashMap<String, List<T>>(clean.size)
+        for (i in clean.indices) out[clean[i]] = buckets[i]
+        return out
+    }
+
     /** Films in [group] (or all) whose title contains [q], newest first; for the phone remote. */
     fun findMovies(group: String?, q: String): Paged<Vod> = filtered("movies", group, q, MOVIE_COLS, ::readMovie)
 
