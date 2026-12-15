@@ -62,4 +62,17 @@ class DisplayNamesTests {
         assertEquals("1h 02m", m.duration)
         assertTrue(m.plot!!.contains("Targaryen"))
     }
+
+    @Test fun `isEnglishMedia keeps English titles and filters foreign tags and scripts`() {
+        assertTrue(DisplayNames.isEnglishMedia("EN - South Park", "EN | Netflix Series"))
+        assertTrue(DisplayNames.isEnglishMedia("UK | Heat (1995)", "UK Movies 4K"))
+        assertTrue(DisplayNames.isEnglishMedia("Breaking Bad", "Netflix"))
+        assertTrue(DisplayNames.hasExplicitEnglishTag("EN - South Park", "Series"))
+        assertFalse(DisplayNames.isEnglishMedia("FR - Lupin", "FR | Series"))
+        assertFalse(DisplayNames.isEnglishMedia("DE | Dark", "GERMAN SERIES"))
+        assertFalse(DisplayNames.isEnglishMedia("TR - Kurulus Osman", "TURKISH"))
+        assertFalse(DisplayNames.isEnglishMedia("AR - المسلسل", "ARABIC SERIES"))
+        assertFalse(DisplayNames.isEnglishGroup("ES | PELICULAS 4K"))
+        assertTrue(DisplayNames.isEnglishGroup("UK | NETFLIX SERIES"))
+    }
 }

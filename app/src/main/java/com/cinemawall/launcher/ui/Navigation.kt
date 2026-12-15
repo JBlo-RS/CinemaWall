@@ -76,8 +76,10 @@ class Navigator {
         return false
     }
 
-    /** The channel group last picked in the TV guide, kept while the app runs. */
+    /** The channel, movie and series groups last picked, kept while the app runs. */
     var guideGroup: String? = null
+    var movieGroup: String? = null
+    var seriesGroup: String? = null
 
     /** Back from full-screen live TV: always land on the TV guide. */
     fun leavePlayer() {

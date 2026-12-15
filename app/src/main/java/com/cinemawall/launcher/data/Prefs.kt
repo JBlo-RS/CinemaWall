@@ -28,6 +28,7 @@ class Prefs(context: Context) {
     var theme by stringPref("theme", "Cinema")
     var lastChannel by stringPref("last_channel", "")
     var showLiveOnHome by boolPref("show_live_home", true)
+    var englishVodOnly by boolPref("english_vod_only", true)
     var startOnLastChannel by boolPref("start_last_channel", false)
     var hideNoGuide by boolPref("hide_no_guide", false)
     var homeOverride by boolPref("home_override", true)

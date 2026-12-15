@@ -246,8 +246,34 @@ class Library(context: Context) {
     /** Films, newest first, optionally in one group. */
     fun movies(group: String?): Paged<Vod> = paged("movies", group, ::readMovie, MOVIE_COLS)
 
+    /** Films in a set of allowed groups (e.g. English-only "All" view), newest first. */
+    fun moviesInGroups(allowed: List<String>): Paged<Vod> = pagedIn("movies", allowed, ::readMovie, MOVIE_COLS)
+
     /** Series, newest first, optionally in one group (without their episodes). */
     fun series(group: String?): Paged<Series> = paged("series", group, { readSeries(it, withEpisodes = false) }, SERIES_COLS)
+
+    /** Series in a set of allowed groups (e.g. English-only "All" view), newest first. */
+    fun seriesInGroups(allowed: List<String>): Paged<Series> = pagedIn("series", allowed, { readSeries(it, withEpisodes = false) }, SERIES_COLS)
+
+    private fun <T> pagedIn(table: String, allowed: List<String>, read: (Cursor) -> T, cols: String): Paged<T> {
+        if (allowed.isEmpty() || allowed.size > 400) return paged(table, null, read, cols)
+        val placeholders = allowed.joinToString(",") { "?" }
+        val where = " WHERE grp IN ($placeholders)"
+        val args = allowed.toTypedArray()
+        val size = try {
+            db.rawQuery("SELECT COUNT(*) FROM $table$where", args).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        } catch (_: Exception) {
+            0
+        }
+        return Paged(size) { offset, limit ->
+            try {
+                db.rawQuery("SELECT $cols FROM $table$where ORDER BY added DESC, rowid LIMIT $limit OFFSET $offset", args)
+                    .use { c -> readAll(c, read) }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
 
     private fun <T> paged(table: String, group: String?, read: (Cursor) -> T, cols: String): Paged<T> {
         val where = if (group == null) "" else " WHERE grp = ?"
@@ -269,8 +295,24 @@ class Library(context: Context) {
 
     fun recentMovies(n: Int): List<Vod> = query("SELECT $MOVIE_COLS FROM movies ORDER BY added DESC, rowid LIMIT $n", null, ::readMovie)
 
+    fun recentEnglishMovies(n: Int): List<Vod> {
+        val pool = query("SELECT $MOVIE_COLS FROM movies ORDER BY added DESC, rowid LIMIT ${(n * 25).coerceIn(200, 600)}", null, ::readMovie)
+        val english = pool.filter { DisplayNames.isEnglishMedia(it.title, it.group) }
+        val explicit = english.filter { DisplayNames.hasExplicitEnglishTag(it.title, it.group) }
+        return if (explicit.size >= n) explicit.take(n) else (explicit + english.filter { it !in explicit }).take(n)
+    }
+
     fun recentSeries(n: Int): List<Series> = query("SELECT $SERIES_COLS FROM series ORDER BY added DESC, rowid LIMIT $n", null) {
         readSeries(it, withEpisodes = false)
+    }
+
+    fun recentEnglishSeries(n: Int): List<Series> {
+        val pool = query("SELECT $SERIES_COLS FROM series ORDER BY added DESC, rowid LIMIT ${(n * 30).coerceIn(200, 600)}", null) {
+            readSeries(it, withEpisodes = false)
+        }
+        val english = pool.filter { DisplayNames.isEnglishMedia(it.title, it.group) }
+        val explicit = english.filter { DisplayNames.hasExplicitEnglishTag(it.title, it.group) }
+        return if (explicit.size >= n) explicit.take(n) else (explicit + english.filter { it !in explicit }).take(n)
     }
 
     fun searchMovies(q: String, n: Int): List<Vod> =

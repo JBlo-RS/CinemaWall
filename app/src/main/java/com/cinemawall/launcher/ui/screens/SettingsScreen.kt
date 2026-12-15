@@ -380,6 +380,7 @@ private fun LiveSettings(onOpenGroups: () -> Unit) {
     }
 
     Spacer(Modifier.height(4.dp))
+    ToggleRow("English films & series only (hide foreign-language tags)", prefs.englishVodOnly) { prefs.englishVodOnly = it }
     ToggleRow("Show live channels on Home", prefs.showLiveOnHome) { prefs.showLiveOnHome = it }
     ToggleRow("Start on last channel when the TV turns on", prefs.startOnLastChannel) { prefs.startOnLastChannel = it }
     ToggleRow("Hide channels with no guide", prefs.hideNoGuide) { prefs.hideNoGuide = it }

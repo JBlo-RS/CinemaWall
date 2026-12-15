@@ -172,6 +172,53 @@ object DisplayNames {
         if (lang == "en" || lang == "eng" || lang.startsWith("en-") || lang.startsWith("en_")) return true
         val lbl = label.orEmpty().trim().lowercase()
         if (lbl.isEmpty()) return false
-        return Regex("""\b(english|eng|en|uk|us|original)\b""").containsMatchIn(lbl)
+        return Regex("""\b(english|eng|en|uk|us|usa|original)\b""").containsMatchIn(lbl)
     }
+
+    private val englishMarker = Regex(
+        """(^|[\s|:\-/\[\(])(EN|ENG|ENGLISH|UK|GB|US|USA|UK/US|EN/UK)([\s|:\-/\]\)]|$)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val foreignMarker = Regex(
+        """(^|[\s|:\-/\[\(])(FR|FRE|FRENCH|VF|VOSTFR|DE|GER|GERMAN|DEUTSCH|ES|SPA|SPANISH|ESP|ESPANA|LAT|LATAM|CASTELLANO|IT|ITA|ITALIAN|ITALIA|PT|POR|PORTUGUESE|PORTUGAL|BR|BRAZIL|NL|DUT|DUTCH|NEDERLAND|BE|BELGIUM|PL|POL|POLISH|POLSKA|TR|TUR|TURKISH|TURK|AR|ARA|ARABIC|RU|RUS|RUSSIAN|RO|ROM|ROMANIAN|GR|GRE|GREEK|AL|ALB|ALBANIAN|BG|BUL|BULGARIAN|CZ|CZE|CZECH|SK|SLOVAK|HU|HUN|HUNGARIAN|SE|SWE|SWEDISH|SVERIGE|NO|NOR|NORWEGIAN|DK|DAN|DANISH|FI|FIN|FINNISH|NORDIC|SCANDI|EX-?YU|YUGO|BALKAN|HR|CRO|SR|SERB|BS|BOSNIAN|SI|SLOVENIAN|MK|MACEDONIAN|IN|IND|HINDI|PUNJABI|TAMIL|TELUGU|MALAYALAM|URDU|BENGALI|BOLLYWOOD|PAK|PAKISTAN|PK|IR|IRAN|PERSIAN|FARSI|IL|ISRAEL|HEBREW|KR|KOR|KOREAN|JP|JPN|JAPANESE|CN|CHI|CHINESE|TH|THAI|VN|VIETNAMESE|ID|INDONESIA|MY|MALAY|PH|FILIPINO|TAGALOG|AFRICA|NOLLYWOOD|AF|KU|KURDISH|SWISS|CH|AT|AUSTRIA|QC|QUEBEC|MX|MEXICO|ARAB|MULTI-?SUB|SUB-?[A-Z]{2})([\s|:\-/\]\)]|$)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [text] contains mostly non-Latin scripts (Arabic, Cyrillic, CJK, Hindi, Greek, etc.). */
+    private fun hasNonLatinScript(text: String): Boolean {
+        var nonLatin = 0
+        var letters = 0
+        for (ch in text) {
+            if (ch.isLetter()) {
+                letters++
+                if (ch.code > 0x024F) nonLatin++
+            }
+        }
+        return letters > 0 && nonLatin >= 2
+    }
+
+    /**
+     * True if a film/series group or title looks English (not tagged as another
+     * language and not written in a non-Latin script).
+     */
+    fun isEnglishGroup(group: String): Boolean {
+        val g = asciiSuperscripts(group).trim()
+        if (g.isEmpty() || g == "All" || g == "Favourites") return true
+        if (hasNonLatinScript(g)) return false
+        if (foreignMarker.containsMatchIn(g)) return false
+        return true
+    }
+
+    fun isEnglishMedia(title: String, group: String): Boolean {
+        val t = asciiSuperscripts(title).trim()
+        val g = asciiSuperscripts(group).trim()
+        if (hasNonLatinScript(t) || hasNonLatinScript(g)) return false
+        if (foreignMarker.containsMatchIn(g) || foreignMarker.containsMatchIn(t)) return false
+        return true
+    }
+
+    /** True when the title or group is explicitly tagged EN/UK/US (preferred for Home Top Picks). */
+    fun hasExplicitEnglishTag(title: String, group: String): Boolean =
+        englishMarker.containsMatchIn(asciiSuperscripts(group)) || englishMarker.containsMatchIn(asciiSuperscripts(title))
 }

@@ -19,12 +19,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,6 +72,9 @@ import com.cinemawall.launcher.ui.WideCard
 import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.ui.clock
 import com.cinemawall.launcher.ui.rememberNow
+import com.cinemawall.launcher.ui.rememberRowFocus
+import com.cinemawall.launcher.ui.rowFocusGroup
+import com.cinemawall.launcher.ui.rowFocusItem
 import kotlinx.coroutines.delay
 
 /** Full-bleed NexTV backdrop behind the top of Movies and Series browsers. */
@@ -106,12 +111,33 @@ private fun FullBleedBackdrop(imageUrl: String?, seed: String, heightFraction: F
 @Composable
 fun MoviesScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
+    val prefs = app.prefs
     val cw = LocalCw.current
     val iptv by app.iptv.state.collectAsState()
     val lib = iptv.library
-    val groups = remember(lib) { (listOf("All") + lib.movieGroups).distinct() }
-    var group by remember { mutableStateOf("All") }
-    val shown = remember(lib.version, group) { app.iptv.library.movies(group.takeIf { it != "All" }) }
+    val englishOnly = prefs.englishVodOnly
+    val allowedGroups = remember(lib, englishOnly) {
+        if (englishOnly) lib.movieGroups.filter { DisplayNames.isEnglishGroup(it) } else lib.movieGroups
+    }
+    val groups = remember(allowedGroups) { (listOf("All") + allowedGroups).distinct() }
+    var group by remember(groups) {
+        mutableStateOf(nav.movieGroup?.takeIf { it in groups } ?: "All")
+    }
+    val selectedGroupIdx = groups.indexOf(group).coerceAtLeast(0)
+    val groupRF = rememberRowFocus()
+    val groupRowState = rememberLazyListState(initialFirstVisibleItemIndex = (selectedGroupIdx - 1).coerceAtLeast(0))
+    LaunchedEffect(selectedGroupIdx) {
+        groupRF.last = selectedGroupIdx
+        try { groupRowState.animateScrollToItem((selectedGroupIdx - 1).coerceAtLeast(0)) } catch (_: Exception) {}
+    }
+
+    val shown = remember(lib.version, group, allowedGroups, englishOnly) {
+        when {
+            group != "All" -> app.iptv.library.movies(group)
+            englishOnly && allowedGroups.isNotEmpty() -> app.iptv.library.moviesInGroups(allowedGroups)
+            else -> app.iptv.library.movies(null)
+        }
+    }
     var focusedIdx by remember { mutableIntStateOf(0) }
     val featured = shown[focusedIdx] ?: shown[0]
     val first = remember { FocusRequester() }
@@ -121,7 +147,7 @@ fun MoviesScreen(nav: Navigator) {
     val featMeta by produceState<MediaMeta?>(featId?.let { app.iptv.cachedMeta(it) }, featId) {
         if (featId == null) value = null else {
             value = app.iptv.cachedMeta(featId)
-            delay(200)
+            delay(280)
             value = app.iptv.mediaMeta(featId)
         }
     }
@@ -174,8 +200,24 @@ fun MoviesScreen(nav: Navigator) {
                         Text("Movies", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         Text("  · ${shown.size}", color = cw.muted, fontSize = 14.sp)
                         Spacer(Modifier.width(20.dp))
-                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(groups, key = { it }) { g -> Chip(DisplayNames.cleanGroup(g), g == group) { group = g; focusedIdx = 0 } }
+                        LazyRow(
+                            state = groupRowState,
+                            modifier = Modifier.bleed().rowFocusGroup(groupRF),
+                            contentPadding = RowPad,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            itemsIndexed(groups, key = { _, g -> g }) { idx, g ->
+                                Chip(
+                                    label = DisplayNames.cleanGroup(g),
+                                    selected = g == group,
+                                    modifier = Modifier.rowFocusItem(groupRF, idx),
+                                ) {
+                                    group = g
+                                    nav.movieGroup = g
+                                    groupRF.last = idx
+                                    focusedIdx = 0
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -205,12 +247,33 @@ fun MoviesScreen(nav: Navigator) {
 @Composable
 fun SeriesScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
+    val prefs = app.prefs
     val cw = LocalCw.current
     val iptv by app.iptv.state.collectAsState()
     val lib = iptv.library
-    val groups = remember(lib) { (listOf("All") + lib.seriesGroups).distinct() }
-    var group by remember { mutableStateOf("All") }
-    val shown = remember(lib.version, group) { app.iptv.library.series(group.takeIf { it != "All" }) }
+    val englishOnly = prefs.englishVodOnly
+    val allowedGroups = remember(lib, englishOnly) {
+        if (englishOnly) lib.seriesGroups.filter { DisplayNames.isEnglishGroup(it) } else lib.seriesGroups
+    }
+    val groups = remember(allowedGroups) { (listOf("All") + allowedGroups).distinct() }
+    var group by remember(groups) {
+        mutableStateOf(nav.seriesGroup?.takeIf { it in groups } ?: "All")
+    }
+    val selectedGroupIdx = groups.indexOf(group).coerceAtLeast(0)
+    val groupRF = rememberRowFocus()
+    val groupRowState = rememberLazyListState(initialFirstVisibleItemIndex = (selectedGroupIdx - 1).coerceAtLeast(0))
+    LaunchedEffect(selectedGroupIdx) {
+        groupRF.last = selectedGroupIdx
+        try { groupRowState.animateScrollToItem((selectedGroupIdx - 1).coerceAtLeast(0)) } catch (_: Exception) {}
+    }
+
+    val shown = remember(lib.version, group, allowedGroups, englishOnly) {
+        when {
+            group != "All" -> app.iptv.library.series(group)
+            englishOnly && allowedGroups.isNotEmpty() -> app.iptv.library.seriesInGroups(allowedGroups)
+            else -> app.iptv.library.series(null)
+        }
+    }
     var focusedIdx by remember { mutableIntStateOf(0) }
     val featured = shown[focusedIdx] ?: shown[0]
     val first = remember { FocusRequester() }
@@ -220,7 +283,7 @@ fun SeriesScreen(nav: Navigator) {
     val featMeta by produceState<MediaMeta?>(featId?.let { app.iptv.cachedMeta(it) }, featId) {
         if (featId == null) value = null else {
             value = app.iptv.cachedMeta(featId)
-            delay(200)
+            delay(280)
             value = app.iptv.mediaMeta(featId)
         }
     }
@@ -272,8 +335,24 @@ fun SeriesScreen(nav: Navigator) {
                         Text("Series", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         Text("  · ${shown.size}", color = cw.muted, fontSize = 14.sp)
                         Spacer(Modifier.width(20.dp))
-                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(groups, key = { it }) { g -> Chip(DisplayNames.cleanGroup(g), g == group) { group = g; focusedIdx = 0 } }
+                        LazyRow(
+                            state = groupRowState,
+                            modifier = Modifier.bleed().rowFocusGroup(groupRF),
+                            contentPadding = RowPad,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            itemsIndexed(groups, key = { _, g -> g }) { idx, g ->
+                                Chip(
+                                    label = DisplayNames.cleanGroup(g),
+                                    selected = g == group,
+                                    modifier = Modifier.rowFocusItem(groupRF, idx),
+                                ) {
+                                    group = g
+                                    nav.seriesGroup = g
+                                    groupRF.last = idx
+                                    focusedIdx = 0
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.height(10.dp))

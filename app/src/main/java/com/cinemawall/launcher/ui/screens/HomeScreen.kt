@@ -145,8 +145,13 @@ fun HomeScreen(nav: Navigator) {
         title to (if (hideNoGuide) all.filter { iptv.epg.containsKey(it.id) } else all).take(30)
     }
 
-    val recentSeries = remember(iptv.library.version) { app.iptv.library.recentSeries(10) }
-    val recentFilms = remember(iptv.library.version) { app.iptv.library.recentMovies(20) }
+    val englishOnly = prefs.englishVodOnly
+    val recentSeries = remember(iptv.library.version, englishOnly) {
+        if (englishOnly) app.iptv.library.recentEnglishSeries(10) else app.iptv.library.recentSeries(10)
+    }
+    val recentFilms = remember(iptv.library.version, englishOnly) {
+        if (englishOnly) app.iptv.library.recentEnglishMovies(20) else app.iptv.library.recentMovies(20)
+    }
     val resume = prefs.resumeList()
 
     // Watchlist items resolved from the SQLite library
@@ -179,10 +184,10 @@ fun HomeScreen(nav: Navigator) {
         list
     }
 
-    // Lightly prefetch widescreen backdrops for the top 8 featured cards so "#1 #2 #3" show real 16:9 stills
+    // Lightly prefetch widescreen backdrops for the first 3 visible featured cards so Home stays snappy
     val cardBackdrops = remember { mutableStateMapOf<String, String>() }
     LaunchedEffect(featured) {
-        featured.take(8).forEach { item ->
+        featured.take(3).forEach { item ->
             val cached = app.iptv.cachedMeta(item.id)
             if (cached?.backdrop != null) {
                 cardBackdrops[item.id] = cached.backdrop
@@ -216,8 +221,10 @@ fun HomeScreen(nav: Navigator) {
             value = null
         } else {
             value = app.iptv.cachedMeta(heroId)
-            delay(180) // wait for D-pad to settle before hitting the network
-            value = app.iptv.mediaMeta(heroId)
+            delay(280) // wait for D-pad to settle before hitting the network
+            val loaded = app.iptv.mediaMeta(heroId)
+            value = loaded
+            if (!loaded.backdrop.isNullOrBlank()) cardBackdrops[heroId] = loaded.backdrop
         }
     }
 

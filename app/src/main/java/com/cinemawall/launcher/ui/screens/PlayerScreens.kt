@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -349,11 +350,25 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
     var attempts by remember { mutableIntStateOf(0) }
     var showBanner by remember { mutableStateOf(true) }
     var bannerToken by remember { mutableIntStateOf(0) }
+    var showControls by remember { mutableStateOf(false) }
+    var controlsToken by remember { mutableIntStateOf(0) }
     var showList by remember { mutableStateOf(false) }
+    var liveMenu by remember { mutableStateOf(VodMenu.None) }
+    var manualAudio by remember { mutableStateOf(false) }
+    var subsDisabled by remember { mutableStateOf(false) }
+    var audioTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
+    var subtitleTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     val rootFocus = remember { FocusRequester() }
+    val controlsFocus = remember { FocusRequester() }
+
+    fun refreshTracks() {
+        val t = player.currentTracks
+        audioTracks = extractAudioTracks(t)
+        subtitleTracks = extractSubtitleTracks(t, subsDisabled)
+    }
 
     DisposableEffect(Unit) {
-        val engSelector = EnglishAudioSelector(player) { false }
+        val engSelector = EnglishAudioSelector(player) { manualAudio }
         val listener = object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
                 error = e.errorCodeName
@@ -364,6 +379,9 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) { error = null; attempts = 0 }
+            }
+            override fun onTracksChanged(tracks: Tracks) {
+                refreshTracks()
             }
         }
         player.addListener(engSelector)
@@ -443,21 +461,40 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
         )
     }
     LaunchedEffect(bannerToken) {
-        delay(5000)
+        delay(4500)
         showBanner = false
     }
-    LaunchedEffect(showList) {
-        if (!showList) {
-            delay(80)
-            try { rootFocus.requestFocus() } catch (_: Exception) {}
+    LaunchedEffect(controlsToken, showControls, liveMenu, showList) {
+        if (showControls && liveMenu == VodMenu.None && !showList) {
+            delay(6000)
+            showControls = false
+        }
+    }
+    LaunchedEffect(showList, showControls, liveMenu) {
+        delay(60)
+        try {
+            when {
+                showList || liveMenu != VodMenu.None -> Unit // drawer handles its own AutoFocus
+                showControls -> controlsFocus.requestFocus()
+                else -> rootFocus.requestFocus()
+            }
+        } catch (_: Exception) {}
+    }
+
+    // Single unambiguous Back handler: always closes any open overlay in 1 press!
+    BackHandler {
+        when {
+            liveMenu != VodMenu.None -> { liveMenu = VodMenu.None; showControls = true; controlsToken++ }
+            showList -> showList = false
+            showControls -> showControls = false
+            showBanner -> showBanner = false
+            else -> nav.leavePlayer()
         }
     }
 
-    BackHandler(enabled = showList) { showList = false }
-    BackHandler(enabled = !showList) { nav.leavePlayer() }
-
     fun step(d: Int) {
         if (list.isEmpty()) return
+        manualAudio = false
         index = (index + d + list.size) % list.size
     }
 
@@ -473,15 +510,34 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
         }
     }
 
+    val activeAudioLabel = audioTracks.firstOrNull { it.selected }?.label?.substringBefore(" · ") ?: "Auto"
+    val activeSubLabel = subtitleTracks.firstOrNull { it.selected }?.label ?: "Off"
+
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .onKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown || showList) return@onKeyEvent false
+                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (showList || liveMenu != VodMenu.None) return@onKeyEvent false
+                if (showControls) {
+                    controlsToken++
+                    return@onKeyEvent false
+                }
                 when (e.nativeKeyEvent.keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> { step(-1); true }
                     KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_UP -> { step(1); true }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showList = true; true }
-                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        showBanner = false
+                        showControls = true
+                        controlsToken++
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        showBanner = false
+                        showControls = false
+                        showList = true
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> {
                         showBanner = true; bannerToken++; true
                     }
                     KeyEvent.KEYCODE_MENU -> {
@@ -513,53 +569,95 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
             }
         }
 
-        if (showBanner && channel != null && !showList) {
+        if ((showBanner || showControls) && channel != null && !showList && liveMenu == VodMenu.None) {
             val cleanName = DisplayNames.cleanChannel(channel.name)
             val quality = DisplayNames.qualityTag(channel.name)
             val prog = iptv.nowOn(channel, now)
             val next = iptv.nextAfter(channel, now)
+            val isFav = prefs.isFavourite(channel.id)
             Box(
                 Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0xEB08090D))
+                    Brush.verticalGradient(0.48f to Color.Transparent, 1f to Color(0xF0050609))
                 )
             )
-            Row(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 48.dp, vertical = 36.dp),
-                horizontalArrangement = Arrangement.spacedBy(22.dp),
-                verticalAlignment = Alignment.Bottom,
+            Column(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 48.dp, vertical = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Box(
-                    Modifier.size(88.dp).clip(RoundedCornerShape(20.dp)).background(cw.surface2),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    if (!channel.logo.isNullOrBlank()) {
-                        AsyncImage(channel.logo, cleanName, Modifier.fillMaxSize().padding(10.dp), contentScale = ContentScale.Fit)
-                    } else {
-                        Text(cleanName.take(2).uppercase(), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LiveBadge()
-                        if (quality.isNotEmpty()) QualityBadge(quality)
-                        Eyebrow(cleanName + if (prefs.isFavourite(channel.id)) "  ★" else "")
-                    }
-                    Text(
-                        prog?.title ?: cleanName, color = Color.White, fontSize = 36.sp, fontFamily = DisplayFont,
-                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (prog != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(clock(prog.start), color = cw.text2, fontSize = 14.sp)
-                            ProgressLine(prog.progress(now), Modifier.weight(1f))
-                            Text(clock(prog.stop), color = cw.text2, fontSize = 14.sp)
+                    Box(
+                        Modifier.size(84.dp).clip(RoundedCornerShape(18.dp)).background(cw.surface2),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!channel.logo.isNullOrBlank()) {
+                            AsyncImage(channel.logo, cleanName, Modifier.fillMaxSize().padding(10.dp), contentScale = ContentScale.Fit)
+                        } else {
+                            Text(cleanName.take(2).uppercase(), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text(
-                        (if (next != null) "Next · ${clock(next.start)} ${next.title}   ·   " else "") +
-                            "▲▼ change channel · OK channel list · ≡ favourite",
-                        color = cw.text2, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LiveBadge()
+                            if (quality.isNotEmpty()) QualityBadge(quality)
+                            Eyebrow(cleanName + if (isFav) "  ★" else "")
+                        }
+                        Text(
+                            prog?.title ?: cleanName, color = Color.White, fontSize = 34.sp, fontFamily = DisplayFont,
+                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        if (prog != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(clock(prog.start), color = cw.text2, fontSize = 13.sp)
+                                ProgressLine(prog.progress(now), Modifier.weight(1f))
+                                Text(clock(prog.stop), color = cw.text2, fontSize = 13.sp)
+                            }
+                        }
+                        if (!showControls) {
+                            Text(
+                                (if (next != null) "Next · ${clock(next.start)} ${next.title}   ·   " else "") +
+                                    "OK options  ·  ◀ channels  ·  ▲▼ zap",
+                                color = cw.text2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                if (showControls) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Pill("Channels", Modifier.focusRequester(controlsFocus), primary = true) {
+                            showControls = false
+                            showList = true
+                        }
+                        Pill("TV Guide") { nav.leavePlayer() }
+                        Pill("Audio · $activeAudioLabel") {
+                            refreshTracks()
+                            showControls = false
+                            liveMenu = VodMenu.Audio
+                        }
+                        if (subtitleTracks.size > 1) {
+                            Pill("Subtitles · $activeSubLabel") {
+                                refreshTracks()
+                                showControls = false
+                                liveMenu = VodMenu.Subtitles
+                            }
+                        }
+                        Pill(if (isFav) "★ Remove fav" else "☆ Favourite") {
+                            prefs.toggleFavourite(channel.id)
+                            controlsToken++
+                        }
+                        Pill("⟳ Reload") {
+                            attempts = 0
+                            load(channel)
+                            showControls = false
+                        }
+                    }
                 }
             }
         }
@@ -571,10 +669,53 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
                 prefs = prefs,
                 nowOf = { c -> iptv.nowOn(c, now)?.title },
                 modifier = Modifier.align(Alignment.CenterStart),
+                onDismiss = { showList = false },
             ) { i ->
+                manualAudio = false
                 index = i
                 showList = false
             }
+        }
+
+        if (liveMenu != VodMenu.None) {
+            val isAudio = liveMenu == VodMenu.Audio
+            val options = if (isAudio) audioTracks else subtitleTracks
+            TrackPickerDrawer(
+                title = if (isAudio) "Audio track" else "Subtitles",
+                subtitle = "Press Back to close",
+                options = options,
+                modifier = Modifier.align(Alignment.CenterEnd),
+                onPick = { opt ->
+                    if (isAudio && opt.group != null) {
+                        manualAudio = true
+                        player.trackSelectionParameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                            .addOverride(TrackSelectionOverride(opt.group, opt.trackIndex))
+                            .build()
+                    } else if (!isAudio) {
+                        if (opt.group == null) {
+                            subsDisabled = true
+                            player.trackSelectionParameters = player.trackSelectionParameters
+                                .buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                .build()
+                        } else {
+                            subsDisabled = false
+                            player.trackSelectionParameters = player.trackSelectionParameters
+                                .buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                .addOverride(TrackSelectionOverride(opt.group, opt.trackIndex))
+                                .build()
+                        }
+                    }
+                    refreshTracks()
+                    liveMenu = VodMenu.None
+                    showControls = false
+                },
+            )
         }
     }
 }
@@ -586,6 +727,7 @@ private fun ChannelListOverlay(
     prefs: Prefs,
     nowOf: (Channel) -> String?,
     modifier: Modifier = Modifier,
+    onDismiss: () -> Unit,
     onPick: (Int) -> Unit,
 ) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 3).coerceAtLeast(0))
@@ -593,7 +735,18 @@ private fun ChannelListOverlay(
     AutoFocus(first)
     // NexTV-style floating translucent frosted glass channel list on the LEFT over live video
     Column(
-        modifier.padding(start = 24.dp, top = 24.dp, bottom = 24.dp).width(356.dp).fillMaxHeight(),
+        modifier
+            .padding(start = 24.dp, top = 24.dp, bottom = 24.dp)
+            .width(356.dp)
+            .fillMaxHeight()
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown &&
+                    (e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK)
+                ) {
+                    onDismiss()
+                    true
+                } else false
+            },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         LazyColumn(state = state, contentPadding = PaddingValues(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -912,20 +1065,13 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
         }
     }
 
-    // Layered Back handling:
-    // 1. Close Audio/Subtitles menu -> back to controls
-    // 2. Hide controls overlay -> back to clean video
-    // 3. Clean video -> save & exit video
-    BackHandler(enabled = openMenu != VodMenu.None) {
-        openMenu = VodMenu.None
-        bumpControls()
-    }
-    BackHandler(enabled = openMenu == VodMenu.None && showControls) {
-        showControls = false
-    }
-    BackHandler(enabled = openMenu == VodMenu.None && !showControls) {
-        save()
-        nav.back()
+    // Single unambiguous Back handler: closes menu -> hides controls -> exits video
+    BackHandler {
+        when {
+            openMenu != VodMenu.None -> { openMenu = VodMenu.None; bumpControls() }
+            showControls -> showControls = false
+            else -> { save(); nav.back() }
+        }
     }
 
     val activeAudioLabel = audioTracks.firstOrNull { it.selected }?.label?.substringBefore(" · ") ?: "Auto"
