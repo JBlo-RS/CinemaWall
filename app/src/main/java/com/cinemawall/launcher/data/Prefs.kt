@@ -25,7 +25,7 @@ class Prefs(context: Context) {
     var xtPass by stringPref("xt_pass", "")
     var xtHls by boolPref("xt_hls", false)
     var epgUrl by stringPref("epg_url", "")
-    var theme by stringPref("theme", "Ember")
+    var theme by stringPref("theme", "Cinema")
     var lastChannel by stringPref("last_channel", "")
     var showLiveOnHome by boolPref("show_live_home", true)
     var startOnLastChannel by boolPref("start_last_channel", false)

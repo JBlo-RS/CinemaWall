@@ -21,28 +21,34 @@ data class CwTheme(
 
 val Themes = listOf(
     CwTheme(
-        "Ember", "Warm plum and amber",
-        accent = Color(0xFFFFB37A), base = Color(0xFF140D1C), surface = Color(0xFF1D1427),
-        surface2 = Color(0xFF2C2138), text2 = Color(0xFFD8CFE0), muted = Color(0xFFB9AEC6),
-        tint = Color(0xFF0E0814), heroScene = 6,
+        "Cinema", "Obsidian black and cinema crimson",
+        accent = Color(0xFFFF4B5C), base = Color(0xFF0A0B0F), surface = Color(0xFF141620),
+        surface2 = Color(0xFF1F2333), text2 = Color(0xFFDCE0EC), muted = Color(0xFF9AA3B8),
+        tint = Color(0xFF07080C), heroScene = 5,
     ),
     CwTheme(
-        "Midnight", "Deep navy and ice blue",
-        accent = Color(0xFF7AD7FF), base = Color(0xFF070B16), surface = Color(0xFF111A2E),
-        surface2 = Color(0xFF1C2942), text2 = Color(0xFFD3DCEC), muted = Color(0xFFA7B4CC),
-        tint = Color(0xFF060A16), heroScene = 5,
+        "Ember", "Deep obsidian plum and warm amber",
+        accent = Color(0xFFFFB37A), base = Color(0xFF0C0912), surface = Color(0xFF161120),
+        surface2 = Color(0xFF241C33), text2 = Color(0xFFDAD2E4), muted = Color(0xFFA79CB8),
+        tint = Color(0xFF08060D), heroScene = 6,
     ),
     CwTheme(
-        "Forest", "Pine green and lime",
-        accent = Color(0xFFB9F27C), base = Color(0xFF08130F), surface = Color(0xFF12231C),
-        surface2 = Color(0xFF1D3329), text2 = Color(0xFFD2E2D8), muted = Color(0xFFA9C2B4),
-        tint = Color(0xFF06120E), heroScene = 7,
+        "Midnight", "Deep navy and electric ice",
+        accent = Color(0xFF66D1FF), base = Color(0xFF060A14), surface = Color(0xFF10182A),
+        surface2 = Color(0xFF1A2740), text2 = Color(0xFFD4DEEE), muted = Color(0xFF98A8C4),
+        tint = Color(0xFF050810), heroScene = 5,
     ),
     CwTheme(
-        "Sand", "Desert dusk and gold",
-        accent = Color(0xFFFFD29A), base = Color(0xFF1A0F08), surface = Color(0xFF2A1A0F),
-        surface2 = Color(0xFF3A2616), text2 = Color(0xFFE8DACB), muted = Color(0xFFCDB9A5),
-        tint = Color(0xFF1C0E06), heroScene = 2,
+        "Forest", "Dark emerald and crisp lime",
+        accent = Color(0xFFB5F278), base = Color(0xFF07110E), surface = Color(0xFF101F19),
+        surface2 = Color(0xFF1B3027), text2 = Color(0xFFD2E2D8), muted = Color(0xFF9AB5A6),
+        tint = Color(0xFF050D0A), heroScene = 7,
+    ),
+    CwTheme(
+        "Sand", "Espresso dark and warm gold",
+        accent = Color(0xFFFFCF8B), base = Color(0xFF120B06), surface = Color(0xFF20140C),
+        surface2 = Color(0xFF302014), text2 = Color(0xFFE8DACB), muted = Color(0xFFBFA994),
+        tint = Color(0xFF0E0804), heroScene = 2,
     ),
 )
 
@@ -50,7 +56,8 @@ fun themeByName(name: String): CwTheme = Themes.firstOrNull { it.name == name } 
 
 val LocalCw = staticCompositionLocalOf { Themes[0] }
 
-val DisplayFont: FontFamily = FontFamily.Serif
+// Crisp modern geometric sans-serif like Netflix & NexTV
+val DisplayFont: FontFamily = FontFamily.SansSerif
 val BodyFont: FontFamily = FontFamily.SansSerif
 
-val LiveRed = Color(0xFFE5484D)
+val LiveRed = Color(0xFFE50914)

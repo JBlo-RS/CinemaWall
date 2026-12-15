@@ -186,7 +186,19 @@ class RemoteControl(
         val q = o.optString("q").trim()
         val cat = o.optString("cat").trim()
         when (o.optString("cmd")) {
-            "groups" -> reply(rq, "groups", strings(listOf("Favourites", "All") + s.channelGroups))
+            "groups" -> {
+                val arr = JSONArray()
+                var bytes = 300
+                val list = listOf("Favourites", "All") + s.channelGroups
+                for (g in list) {
+                    val obj = JSONObject().put("id", g).put("label", DisplayNames.cleanGroup(g))
+                    val sz = obj.toString().toByteArray().size + 1
+                    if (bytes + sz > MAX_REPLY) break
+                    bytes += sz
+                    arr.put(obj)
+                }
+                reply(rq, "groups", arr)
+            }
             "guide" -> {
                 val favs = prefs.favourites.mapNotNull { s.channel(it) }
                 val list = when (val g = o.optString("group").ifBlank { if (favs.isNotEmpty()) "Favourites" else "All" }) {
@@ -198,31 +210,71 @@ class RemoteControl(
                 val (items, next) = page(list, from) { c ->
                     val p = s.nowOn(c, now)
                     val n = s.nextAfter(c, now)
-                    JSONObject().put("id", c.id).put("n", c.number).put("name", c.name)
+                    val obj = JSONObject()
+                        .put("id", c.id)
+                        .put("name", DisplayNames.cleanChannel(c.name))
+                        .put("q", DisplayNames.qualityTag(c.name))
                         .put("now", p?.title.orEmpty())
                         .put("t", if (p != null) "${clock(p.start)}–${clock(p.stop)}" else "")
                         .put("pc", if (p != null) (p.progress(now) * 100).toInt() else -1)
                         .put("next", if (n != null) "${clock(n.start)} ${n.title}" else "")
+                    if (!c.logo.isNullOrBlank() && c.logo.length < 180) obj.put("logo", c.logo)
+                    obj
                 }
                 reply(rq, "guide", items, next)
             }
             "play" -> play(o.optString("id"))
-            "moviecats" -> reply(rq, "moviecats", strings(s.library.movieGroups))
+            "moviecats" -> {
+                val arr = JSONArray()
+                var bytes = 300
+                for (g in s.library.movieGroups) {
+                    val obj = JSONObject().put("id", g).put("label", DisplayNames.cleanGroup(g))
+                    val sz = obj.toString().toByteArray().size + 1
+                    if (bytes + sz > MAX_REPLY) break
+                    bytes += sz
+                    arr.put(obj)
+                }
+                reply(rq, "moviecats", arr)
+            }
             "movies" -> {
                 val list = iptv.library.findMovies(cat, q)
                 val (items, next) = page(list, from) { m ->
-                    JSONObject().put("id", m.id).put("title", m.title).put("sub", listOfNotNull(m.year, m.group.ifBlank { null }).joinToString(" · "))
+                    val sub = listOfNotNull(m.year, DisplayNames.cleanGroup(m.group).ifBlank { null }).joinToString(" · ")
+                    val obj = JSONObject()
+                        .put("id", m.id)
+                        .put("title", DisplayNames.cleanTitle(m.title))
+                        .put("sub", sub)
+                        .put("q", DisplayNames.qualityTag("${m.title} ${m.group}"))
+                    if (!m.poster.isNullOrBlank() && m.poster.length < 180) obj.put("poster", m.poster)
+                    obj
                 }
                 reply(rq, "movies", items, next)
             }
             "playmovie" -> iptv.library.movie(o.optString("id"))?.let { m ->
                 playVod(m.id, m.title, m.year ?: "Film", m.url, m.poster, null)
             }
-            "seriescats" -> reply(rq, "seriescats", strings(s.library.seriesGroups))
+            "seriescats" -> {
+                val arr = JSONArray()
+                var bytes = 300
+                for (g in s.library.seriesGroups) {
+                    val obj = JSONObject().put("id", g).put("label", DisplayNames.cleanGroup(g))
+                    val sz = obj.toString().toByteArray().size + 1
+                    if (bytes + sz > MAX_REPLY) break
+                    bytes += sz
+                    arr.put(obj)
+                }
+                reply(rq, "seriescats", arr)
+            }
             "series" -> {
                 val list = iptv.library.findSeries(cat, q)
                 val (items, next) = page(list, from) { x ->
-                    JSONObject().put("id", x.id).put("title", x.title).put("sub", x.group)
+                    val obj = JSONObject()
+                        .put("id", x.id)
+                        .put("title", DisplayNames.cleanTitle(x.title))
+                        .put("sub", DisplayNames.cleanGroup(x.group))
+                        .put("q", DisplayNames.qualityTag("${x.title} ${x.group}"))
+                    if (!x.poster.isNullOrBlank() && x.poster.length < 180) obj.put("poster", x.poster)
+                    obj
                 }
                 reply(rq, "series", items, next)
             }
@@ -242,9 +294,9 @@ class RemoteControl(
                     val season = o.optInt("season", -1).takeIf { it in seasons } ?: seasons.firstOrNull() ?: 1
                     val inSeason = eps.withIndex().filter { it.value.season == season }
                     val (items, next) = page(inSeason, from) { (i, e) ->
-                        JSONObject().put("i", i).put("t", "E${e.episode} · ${e.title}")
+                        JSONObject().put("i", i).put("t", "E${e.episode} · ${DisplayNames.cleanTitle(e.title)}")
                     }
-                    val extra = JSONObject().put("title", series.title).put("season", season)
+                    val extra = JSONObject().put("title", DisplayNames.cleanTitle(series.title)).put("season", season)
                         .put("seasons", JSONArray(seasons))
                     reply(rq, "episodes", items, next, extra)
                 }
@@ -304,14 +356,18 @@ class RemoteControl(
                     val n = nextById[c.id]
                     val item = JSONObject()
                         .put("id", c.id)
-                        .put("n", c.number)
-                        .put("name", c.name)
-                        .put("group", c.group)
+                        .put("name", DisplayNames.cleanChannel(c.name))
+                        .put("q", DisplayNames.qualityTag(c.name))
+                        .put("group", DisplayNames.cleanGroup(c.group))
                         .put("now", p?.title.orEmpty())
                         .put("t", if (p != null) "${clock(p.start)}–${clock(p.stop)}" else "")
                         .put("pc", if (p != null) (p.progress(now) * 100).toInt() else -1)
                         .put("next", if (n != null) "${clock(n.start)} ${n.title}" else "")
-                    if (!tryAdd(liveOut, item)) break
+                    if (!c.logo.isNullOrBlank() && c.logo.length < 180) item.put("logo", c.logo)
+                    if (!tryAdd(liveOut, item)) {
+                        item.remove("logo")
+                        if (!tryAdd(liveOut, item)) break
+                    }
                 }
             }
 
@@ -326,11 +382,12 @@ class RemoteControl(
                     val year = movieYears?.optString(i)?.trim().orEmpty()
                     val best = AiLogic.pickBestMovie(iptv.library.searchMovies(title, 20), title, year, allowForeign)
                     if (best != null && seen.add(best.id)) {
-                        val sub = listOfNotNull(best.year, best.group.ifBlank { null }).joinToString(" · ")
+                        val sub = listOfNotNull(best.year, DisplayNames.cleanGroup(best.group).ifBlank { null }).joinToString(" · ")
                         val item = JSONObject()
                             .put("id", best.id)
-                            .put("title", best.title)
+                            .put("title", DisplayNames.cleanTitle(best.title))
                             .put("sub", sub)
+                            .put("q", DisplayNames.qualityTag("${best.title} ${best.group}"))
                             .put("pi", i)
                         if (!best.poster.isNullOrBlank() && best.poster.length < 180) item.put("poster", best.poster)
                         if (!tryAdd(moviesOut, item)) {
@@ -352,8 +409,9 @@ class RemoteControl(
                     if (best != null && seen.add(best.id)) {
                         val item = JSONObject()
                             .put("id", best.id)
-                            .put("title", best.title)
-                            .put("sub", best.group)
+                            .put("title", DisplayNames.cleanTitle(best.title))
+                            .put("sub", DisplayNames.cleanGroup(best.group))
+                            .put("q", DisplayNames.qualityTag("${best.title} ${best.group}"))
                             .put("pi", i)
                         if (!best.poster.isNullOrBlank() && best.poster.length < 180) item.put("poster", best.poster)
                         if (!tryAdd(seriesOut, item)) {
@@ -487,7 +545,7 @@ class RemoteControl(
         val s = iptv.state.value
         val favs = JSONArray()
         prefs.favourites.mapNotNull { s.channel(it) }.take(40).forEach { c ->
-            favs.put(JSONArray().put(c.id).put("${c.number} · ${c.name}"))
+            favs.put(JSONArray().put(c.id).put(DisplayNames.cleanChannel(c.name)))
         }
         val body = JSONObject()
             .put("now", if (playerActive) lastNow else "")

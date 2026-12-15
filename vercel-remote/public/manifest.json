@@ -3,6 +3,6 @@
   "short_name": "Cinema Wall",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#140d1c",
-  "theme_color": "#140d1c"
+  "background_color": "#090a0f",
+  "theme_color": "#090a0f"
 }

@@ -1,0 +1,42 @@
+package com.cinemawall.launcher.data
+
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class DisplayNamesTests {
+
+    @Test fun `cleanChannel strips UK prefixes and trailing quality tags`() {
+        assertEquals("Sky Sports Main Event", DisplayNames.cleanChannel("UK: Sky Sports Main Event UHD 4K"))
+        assertEquals("ITV 1", DisplayNames.cleanChannel("UK | ITV 1 ᴴᴱⱽᶜ"))
+        assertEquals("BBC One", DisplayNames.cleanChannel("[UK] BBC One FHD 50FPS"))
+        assertEquals("TNT Sports 1", DisplayNames.cleanChannel("UK TNT Sports 1 RAW BACKUP"))
+        assertEquals("Channel 4", DisplayNames.cleanChannel("Channel 4 HD"))
+    }
+
+    @Test fun `cleanTitle strips EN and UK prefixes, years and quality tags`() {
+        assertEquals("South Park", DisplayNames.cleanTitle("EN - South Park"))
+        assertEquals("The Dark Knight", DisplayNames.cleanTitle("UK | The Dark Knight (2008) [4K]"))
+        assertEquals("Heat", DisplayNames.cleanTitle("4K - Heat (1995) FHD"))
+        assertEquals("Stranger Things", DisplayNames.cleanTitle("NF - Stranger Things"))
+    }
+
+    @Test fun `cleanGroup removes UK tags and formats ALL-CAPS nicely`() {
+        assertEquals("Sports", DisplayNames.cleanGroup("UK | SPORTS"))
+        assertEquals("Entertainment", DisplayNames.cleanGroup("UK: ENTERTAINMENT"))
+        assertEquals("4K Movies", DisplayNames.cleanGroup("EN - 4K MOVIES"))
+        assertEquals("Favourites", DisplayNames.cleanGroup("Favourites"))
+        assertEquals("All", DisplayNames.cleanGroup("All"))
+    }
+
+    @Test fun `isEnglishAudio detects ISO codes and English labels`() {
+        assertTrue(DisplayNames.isEnglishAudio("en", null))
+        assertTrue(DisplayNames.isEnglishAudio("eng", null))
+        assertTrue(DisplayNames.isEnglishAudio("en-GB", null))
+        assertTrue(DisplayNames.isEnglishAudio("und", "English 5.1"))
+        assertTrue(DisplayNames.isEnglishAudio(null, "Original Audio"))
+        assertFalse(DisplayNames.isEnglishAudio("ru", "Russian"))
+        assertFalse(DisplayNames.isEnglishAudio("und", "Track 1"))
+    }
+}

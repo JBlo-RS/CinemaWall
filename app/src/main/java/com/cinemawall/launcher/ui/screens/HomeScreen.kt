@@ -1,6 +1,7 @@
 package com.cinemawall.launcher.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,18 +40,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemawall.launcher.CinemaWallApp
-import com.cinemawall.launcher.ui.RowPad
-import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.data.AppEntry
 import com.cinemawall.launcher.data.Channel
 import com.cinemawall.launcher.data.ChannelFilter
+import com.cinemawall.launcher.data.DisplayNames
 import com.cinemawall.launcher.data.IptvState
+import com.cinemawall.launcher.ui.AppShell
 import com.cinemawall.launcher.ui.AppTile
 import com.cinemawall.launcher.ui.Artwork
 import com.cinemawall.launcher.ui.AutoFocus
-import com.cinemawall.launcher.ui.rememberRowFocus
-import com.cinemawall.launcher.ui.rowFocusGroup
-import com.cinemawall.launcher.ui.rowFocusItem
 import com.cinemawall.launcher.ui.ChannelCard
 import com.cinemawall.launcher.ui.DisplayFont
 import com.cinemawall.launcher.ui.Eyebrow
@@ -59,14 +57,19 @@ import com.cinemawall.launcher.ui.LocalCw
 import com.cinemawall.launcher.ui.Navigator
 import com.cinemawall.launcher.ui.Pill
 import com.cinemawall.launcher.ui.PosterCard
+import com.cinemawall.launcher.ui.QualityBadge
 import com.cinemawall.launcher.ui.Route
+import com.cinemawall.launcher.ui.RowPad
 import com.cinemawall.launcher.ui.SceneArt
 import com.cinemawall.launcher.ui.SectionTitle
 import com.cinemawall.launcher.ui.Tab
-import com.cinemawall.launcher.ui.TopBar
 import com.cinemawall.launcher.ui.WideCard
+import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.ui.clock
 import com.cinemawall.launcher.ui.rememberNow
+import com.cinemawall.launcher.ui.rememberRowFocus
+import com.cinemawall.launcher.ui.rowFocusGroup
+import com.cinemawall.launcher.ui.rowFocusItem
 import com.cinemawall.launcher.ui.tvFocusable
 
 /** Apps put in the dock the first time, if installed (in this order). */
@@ -92,9 +95,10 @@ fun dockApps(all: List<AppEntry>, pinned: List<String>?, hidden: Set<String>): L
 fun homeRowChannels(iptv: IptvState, choice: String, favs: List<Channel>): Pair<String, List<Channel>> {
     fun group(g: String) = iptv.channels.filter { it.group == g }
     return when {
-        choice == FAVOURITES_ROW && favs.isNotEmpty() -> "On now · Favourite channels" to favs
-        choice.isNotEmpty() && choice != FAVOURITES_ROW && iptv.channels.any { it.group == choice } -> "On now · $choice" to group(choice)
-        favs.isNotEmpty() -> "On now · Favourite channels" to favs
+        choice == FAVOURITES_ROW && favs.isNotEmpty() -> "On now · Favourites" to favs
+        choice.isNotEmpty() && choice != FAVOURITES_ROW && iptv.channels.any { it.group == choice } ->
+            "On now · ${DisplayNames.cleanGroup(choice)}" to group(choice)
+        favs.isNotEmpty() -> "On now · Favourites" to favs
         else -> {
             val sports = iptv.channelGroups
                 .filter { ChannelFilter.plain(it).contains("SPORT") }
@@ -102,7 +106,7 @@ fun homeRowChannels(iptv: IptvState, choice: String, favs: List<Channel>): Pair<
                     val p = ChannelFilter.plain(g)
                     (if (Regex("HEVC|H\\.?265").containsMatchIn(p)) 2 else 0) + (if (Regex("\\bUK\\b").containsMatchIn(p)) 1 else 0)
                 }
-            if (sports != null) "On now · $sports" to group(sports) else "On now" to iptv.channels.take(15)
+            if (sports != null) "On now · ${DisplayNames.cleanGroup(sports)}" to group(sports) else "On now" to iptv.channels.take(15)
         }
     }
 }
@@ -118,8 +122,6 @@ fun HomeScreen(nav: Navigator) {
     val apps by app.apps.apps.collectAsState()
     val now = rememberNow()
 
-    // Each list is rebuilt only when what it depends on changes; moving the
-    // focus around Home (which changes the hero) must stay cheap.
     val favIds = prefs.favourites
     val favs = remember(iptv, favIds) { favIds.mapNotNull { iptv.channel(it) } }
     val homeRow = prefs.homeRow
@@ -129,14 +131,12 @@ fun HomeScreen(nav: Navigator) {
         title to (if (hideNoGuide) all.filter { iptv.epg.containsKey(it.id) } else all).take(40)
     }
     val resume = prefs.resumeList()
-    val recentFilms = remember(iptv.library.version) { app.iptv.library.recentMovies(15) }
+    val recentFilms = remember(iptv.library.version) { app.iptv.library.recentMovies(18) }
     val pinned = prefs.pinned
     val hiddenApps = prefs.hidden
     val dock = remember(apps, pinned, hiddenApps) { dockApps(apps, pinned, hiddenApps) }
 
     var heroId by remember { mutableStateOf(iptv.channel(prefs.lastChannel)?.id ?: liveRow.firstOrNull()?.id) }
-    // The live preview only decodes video while the channel ("On now") row has focus,
-    // so moving around the app dock and other rows stays snappy on low-power sticks.
     var onChannels by remember { mutableStateOf(true) }
     val liveRF = rememberRowFocus()
     val appsRF = rememberRowFocus()
@@ -146,168 +146,197 @@ fun HomeScreen(nav: Navigator) {
     val firstFocus = remember { FocusRequester() }
     AutoFocus(firstFocus)
 
-    Box(Modifier.fillMaxSize()) {
-        SceneArt(
-            heroProg?.title ?: hero?.name ?: "home",
-            Modifier.fillMaxSize(),
-            scene = if (hero == null) cw.heroScene else null,
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(
-                    0f to cw.tint.copy(alpha = 0.92f), 0.45f to cw.tint.copy(alpha = 0.55f), 0.8f to Color.Transparent,
+    AppShell(
+        current = Tab.Home,
+        onTab = { nav.tab(it) },
+        onSearch = { nav.go(Route.Search) },
+        onSettings = { nav.go(Route.Settings) },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            // Full-bleed atmospheric backdrop
+            SceneArt(
+                heroProg?.title ?: hero?.name ?: "home",
+                Modifier.fillMaxSize(),
+                scene = if (hero == null) cw.heroScene else null,
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.horizontalGradient(
+                        0f to cw.tint.copy(alpha = 0.96f),
+                        0.45f to cw.tint.copy(alpha = 0.65f),
+                        0.85f to Color.Transparent,
+                    )
                 )
             )
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0.25f to Color.Transparent, 0.55f to cw.tint.copy(alpha = 0.6f), 1f to cw.tint.copy(alpha = 0.97f))
-            )
-        )
-
-        if (hero != null && prefs.showLiveOnHome && prefs.homePreview) {
             Box(
-                Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 48.dp).size(400.dp, 225.dp)
-                    .clip(RoundedCornerShape(18.dp)).background(Color.Black)
-            ) {
-                Artwork(hero.logo, hero.name, Modifier.fillMaxSize(), logo = true)
-                LivePreview(hero.url, Modifier.fillMaxSize(), enabled = onChannels, muted = !prefs.previewSound)
-                Row(
-                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                        .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xCC0A0610)))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    LiveBadge()
-                    Text(
-                        hero.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0.2f to Color.Transparent,
+                        0.52f to cw.tint.copy(alpha = 0.72f),
+                        1f to cw.base,
                     )
-                }
-            }
-        }
-
-        Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
-            TopBar(
-                Tab.Home,
-                onTab = { nav.tab(it) },
-                onSearch = { nav.go(Route.Search) },
-                onSettings = { nav.go(Route.Settings) },
+                )
             )
-            Spacer(Modifier.weight(1f))
 
-            // ----- hero -----
-            Column(Modifier.widthIn(max = 700.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (hero != null && prefs.showLiveOnHome) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Floating framed live preview card (top-right, below the clock pill)
+            if (hero != null && prefs.showLiveOnHome && prefs.homePreview) {
+                val cleanHero = DisplayNames.cleanChannel(hero.name)
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(top = 74.dp, end = 36.dp)
+                        .size(416.dp, 234.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(18.dp))
+                        .background(Color.Black)
+                ) {
+                    Artwork(hero.logo, cleanHero, Modifier.fillMaxSize(), logo = true)
+                    LivePreview(hero.url, Modifier.fillMaxSize(), enabled = onChannels, muted = !prefs.previewSound)
+                    Row(
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                            .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xD907080C)))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         LiveBadge()
-                        Eyebrow("On now · ${hero.number} ${hero.name}")
-                    }
-                    Text(
-                        heroProg?.title ?: hero.name, color = Color.White, fontSize = 50.sp, lineHeight = 54.sp,
-                        fontFamily = DisplayFont, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    val meta = if (heroProg != null) {
-                        val left = ((heroProg.stop - now) / 60_000L).coerceAtLeast(0)
-                        "${clock(heroProg.start)} – ${clock(heroProg.stop)} · $left min left"
-                    } else hero.group.ifBlank { "Live channel" }
-                    Text(meta, color = cw.text2, fontSize = 16.sp)
-                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Pill("Watch live", primary = true, icon = Icons.Filled.PlayArrow) { nav.go(Route.PlayLive(hero.id)) }
-                        Pill("TV guide") { nav.tab(Tab.Live) }
-                    }
-                } else {
-                    Eyebrow(if (iptv.loading) "Loading your channels…" else "Welcome")
-                    Text(
-                        "Cinema Wall", color = Color.White, fontSize = 50.sp, fontFamily = DisplayFont,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        if (!prefs.hasSource) "Add your IPTV playlist in Settings to bring live TV, films and series in here. Your apps are just below."
-                        else iptv.error ?: iptv.status,
-                        color = cw.text2, fontSize = 16.sp, maxLines = 2,
-                    )
-                    if (!prefs.hasSource) {
-                        Row(Modifier.padding(top = 6.dp)) {
-                            Pill("Add playlist", primary = true) { nav.go(Route.Settings) }
-                        }
+                        Text(
+                            cleanHero, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
-            Spacer(Modifier.height(24.dp))
 
-            // ----- rows -----
-            Column(
-                Modifier.fillMaxWidth().height(250.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
-            ) {
-                var focusGiven = false
-                fun takeFocus(): Modifier = if (!focusGiven) { focusGiven = true; Modifier.focusRequester(firstFocus) } else Modifier
-
-                if (liveRow.isNotEmpty() && prefs.showLiveOnHome) {
-                    val rowFocus = takeFocus()
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionTitle(rowTitle)
-                        LazyRow(modifier = Modifier.bleed().rowFocusGroup(liveRF), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                            itemsIndexed(liveRow, key = { _, c -> c.id }) { i, c ->
-                                ChannelCard(
-                                    c, iptv.nowOn(c, now), now, prefs.isFavourite(c.id),
-                                    modifier = (if (i == 0) rowFocus else Modifier).rowFocusItem(liveRF, i),
-                                    onFocus = { heroId = c.id; onChannels = true },
-                                    onMenu = { prefs.toggleFavourite(c.id) },
-                                ) { nav.go(Route.PlayLive(c.id)) }
+            Column(Modifier.fillMaxSize().padding(start = 36.dp, end = 36.dp, top = 42.dp, bottom = 24.dp)) {
+                // ----- Cinematic Hero -----
+                Column(Modifier.widthIn(max = 650.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (hero != null && prefs.showLiveOnHome) {
+                        val cleanHero = DisplayNames.cleanChannel(hero.name)
+                        val quality = DisplayNames.qualityTag(hero.name)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LiveBadge()
+                            if (quality.isNotEmpty()) QualityBadge(quality)
+                            Eyebrow(cleanHero)
+                        }
+                        Text(
+                            heroProg?.title ?: cleanHero,
+                            color = Color.White, fontSize = 46.sp, lineHeight = 50.sp,
+                            fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.8).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        val meta = if (heroProg != null) {
+                            val left = ((heroProg.stop - now) / 60_000L).coerceAtLeast(0)
+                            "${clock(heroProg.start)} – ${clock(heroProg.stop)}  ·  $left min left"
+                        } else DisplayNames.cleanGroup(hero.group).ifBlank { "Live channel" }
+                        Text(meta, color = cw.text2, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Pill("Watch Now", primary = true, icon = Icons.Filled.PlayArrow) { nav.go(Route.PlayLive(hero.id)) }
+                            Pill("TV Guide") { nav.tab(Tab.Live) }
+                            Pill("Ask AI") { nav.tab(Tab.Ask) }
+                        }
+                    } else {
+                        Eyebrow(if (iptv.loading) "Loading your channels…" else "Welcome")
+                        Text(
+                            "Cinema Wall", color = Color.White, fontSize = 48.sp,
+                            fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp,
+                        )
+                        Text(
+                            if (!prefs.hasSource) "Add your IPTV playlist in Settings to bring live TV, films and series in here. Your apps are just below."
+                            else iptv.error ?: iptv.status,
+                            color = cw.text2, fontSize = 16.sp, maxLines = 2,
+                        )
+                        if (!prefs.hasSource) {
+                            Row(Modifier.padding(top = 6.dp)) {
+                                Pill("Add playlist", primary = true) { nav.go(Route.Settings) }
                             }
                         }
                     }
                 }
 
-                val appsFocus = takeFocus()
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionTitle("Your apps")
-                    LazyRow(modifier = Modifier.bleed().rowFocusGroup(appsRF), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        itemsIndexed(dock, key = { _, a -> a.packageName }) { i, a ->
-                            AppTile(
-                                a, 150.dp,
-                                (if (i == 0) appsFocus else Modifier)
-                                    .rowFocusItem(appsRF, i)
-                                    .tvFocusable(RoundedCornerShape(12.dp), onFocus = { onChannels = false }, onMenu = { nav.tab(Tab.Apps) }) { app.apps.launch(a) },
-                            )
-                        }
-                        item(key = "all-apps") {
-                            Box(
-                                Modifier.width(150.dp).height(84.dp)
-                                    .rowFocusItem(appsRF, dock.size)
-                                    .tvFocusable(RoundedCornerShape(12.dp), onFocus = { onChannels = false }) { nav.tab(Tab.Apps) }
-                                    .background(cw.surface2),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("All apps", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
+                Spacer(Modifier.height(26.dp))
 
-                if (resume.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionTitle("Continue watching")
-                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                            itemsIndexed(resume, key = { _, r -> r.key }) { _, r ->
-                                WideCard(r.title, r.subtitle, r.art, r.progress) {
-                                    nav.go(Route.PlayVod(r.key, r.title, r.subtitle, r.url, r.art, r.seriesId))
+                // ----- Netflix-style scrollable rows -----
+                Column(
+                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    var focusGiven = false
+                    fun takeFocus(): Modifier = if (!focusGiven) { focusGiven = true; Modifier.focusRequester(firstFocus) } else Modifier
+
+                    if (liveRow.isNotEmpty() && prefs.showLiveOnHome) {
+                        val rowFocus = takeFocus()
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle(rowTitle)
+                            LazyRow(modifier = Modifier.bleed().rowFocusGroup(liveRF), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                itemsIndexed(liveRow, key = { _, c -> c.id }) { i, c ->
+                                    ChannelCard(
+                                        c, iptv.nowOn(c, now), now, prefs.isFavourite(c.id),
+                                        modifier = (if (i == 0) rowFocus else Modifier).rowFocusItem(liveRF, i),
+                                        onFocus = { heroId = c.id; onChannels = true },
+                                        onMenu = { prefs.toggleFavourite(c.id) },
+                                    ) { nav.go(Route.PlayLive(c.id)) }
                                 }
                             }
                         }
                     }
-                }
 
-                if (recentFilms.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionTitle("Recently added films")
-                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                            itemsIndexed(recentFilms, key = { _, m -> m.id }) { _, m ->
-                                PosterCard(m.title, m.poster, m.year) {
-                                    nav.go(Route.PlayVod(m.id, m.title, m.year ?: "Film", m.url, m.poster))
+                    if (resume.isNotEmpty()) {
+                        val resumeFocus = takeFocus()
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("Continue Watching")
+                            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                itemsIndexed(resume, key = { _, r -> r.key }) { i, r ->
+                                    WideCard(
+                                        r.title, r.subtitle, r.art, r.progress,
+                                        modifier = if (i == 0) resumeFocus else Modifier,
+                                        onFocus = { onChannels = false },
+                                    ) {
+                                        nav.go(Route.PlayVod(r.key, r.title, r.subtitle, r.url, r.art, r.seriesId))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (recentFilms.isNotEmpty()) {
+                        val filmsFocus = takeFocus()
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("Recently Added Films")
+                            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                itemsIndexed(recentFilms, key = { _, m -> m.id }) { i, m ->
+                                    PosterCard(
+                                        m.title, m.poster, m.year,
+                                        modifier = if (i == 0) filmsFocus else Modifier,
+                                        width = 136.dp,
+                                        onFocus = { onChannels = false },
+                                    ) {
+                                        nav.go(Route.PlayVod(m.id, m.title, m.year ?: "Film", m.url, m.poster))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val appsFocus = takeFocus()
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SectionTitle("Your Apps")
+                        LazyRow(modifier = Modifier.bleed().rowFocusGroup(appsRF), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            itemsIndexed(dock, key = { _, a -> a.packageName }) { i, a ->
+                                AppTile(
+                                    a, 150.dp,
+                                    (if (i == 0) appsFocus else Modifier)
+                                        .rowFocusItem(appsRF, i)
+                                        .tvFocusable(RoundedCornerShape(12.dp), onFocus = { onChannels = false }, onMenu = { nav.tab(Tab.Apps) }) { app.apps.launch(a) },
+                                )
+                            }
+                            item(key = "all-apps") {
+                                Box(
+                                    Modifier.width(150.dp).height(84.dp)
+                                        .rowFocusItem(appsRF, dock.size)
+                                        .tvFocusable(RoundedCornerShape(12.dp), onFocus = { onChannels = false }) { nav.tab(Tab.Apps) }
+                                        .background(cw.surface2),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("All apps", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }

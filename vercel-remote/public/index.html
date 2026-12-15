@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#140d1c">
+  <meta name="theme-color" content="#090a0f">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Cinema Wall">
@@ -14,7 +14,10 @@
 <body>
 <main>
   <div class="topbar">
-    <h1>Cinema Wall</h1>
+    <div class="brand">
+      <span class="brand-mark">C</span>
+      <h1>Cinema Wall</h1>
+    </div>
     <span class="badge-pill" id="ai-badge">AI Concierge</span>
   </div>
 
@@ -129,8 +132,8 @@
         <label for="fcat">Category</label>
         <select id="fcat"><option value="">All categories</option></select>
       </div>
-      <div class="list" id="filmlist"></div>
-      <div class="grid"><button class="wide hidden" id="filmmore">Show more</button></div>
+      <div class="poster-grid" id="filmlist"></div>
+      <div class="grid"><button class="wide hidden" id="filmmore">Load more films</button></div>
     </section>
 
     <!-- Series tab -->
@@ -144,8 +147,8 @@
           <label for="scat">Category</label>
           <select id="scat"><option value="">All categories</option></select>
         </div>
-        <div class="list" id="serieslist"></div>
-        <div class="grid"><button class="wide hidden" id="seriesmore">Show more</button></div>
+        <div class="poster-grid" id="serieslist"></div>
+        <div class="grid"><button class="wide hidden" id="seriesmore">Load more series</button></div>
       </div>
       <div id="episodeview" class="hidden">
         <div class="card">

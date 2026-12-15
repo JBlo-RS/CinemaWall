@@ -46,9 +46,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemawall.launcher.CinemaWallApp
-import com.cinemawall.launcher.ui.RowPad
-import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.data.AppEntry
+import com.cinemawall.launcher.ui.AppShell
 import com.cinemawall.launcher.ui.AppTile
 import com.cinemawall.launcher.ui.AutoFocus
 import com.cinemawall.launcher.ui.ChannelCard
@@ -58,9 +57,10 @@ import com.cinemawall.launcher.ui.Navigator
 import com.cinemawall.launcher.ui.Pill
 import com.cinemawall.launcher.ui.PosterCard
 import com.cinemawall.launcher.ui.Route
+import com.cinemawall.launcher.ui.RowPad
 import com.cinemawall.launcher.ui.SectionTitle
 import com.cinemawall.launcher.ui.Tab
-import com.cinemawall.launcher.ui.TopBar
+import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.ui.clock
 import com.cinemawall.launcher.ui.rememberNow
 import com.cinemawall.launcher.ui.tvFocusable
@@ -95,17 +95,23 @@ fun AppsScreen(nav: Navigator) {
     val first = remember { FocusRequester() }
     AutoFocus(first)
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
-            TopBar(Tab.Apps, { nav.tab(it) }, { nav.go(Route.Search) }, { nav.go(Route.Settings) })
-            Spacer(Modifier.height(22.dp))
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(7),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-                contentPadding = RowPad,
-                modifier = Modifier.weight(1f).bleed(),
-            ) {
+    AppShell(
+        current = Tab.Apps,
+        onTab = { nav.tab(it) },
+        onSearch = { nav.go(Route.Search) },
+        onSettings = { nav.go(Route.Settings) },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(start = 32.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)) {
+                Text("Apps", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(18.dp))
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(7),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = RowPad,
+                    modifier = Modifier.weight(1f).bleed(),
+                ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SectionTitle("Pinned to Home")
@@ -153,33 +159,34 @@ fun AppsScreen(nav: Navigator) {
             }
         }
 
-        menuFor?.let { a ->
-            AppOptions(
-                a,
-                pinned = a.packageName in dockPkgs,
-                hidden = a.packageName in hidden,
-                onDismiss = { menuFor = null },
-                onOpen = { menuFor = null; app.apps.launch(a) },
-                onPin = { pin ->
-                    prefs.setPinned(if (pin) dockPkgs + a.packageName else dockPkgs - a.packageName)
-                    menuFor = null
-                },
-                onMove = { d ->
-                    val l = dockPkgs.toMutableList()
-                    val i = l.indexOf(a.packageName)
-                    val j = i + d
-                    if (i >= 0 && j in l.indices) {
-                        l[i] = l[j]; l[j] = a.packageName
-                        prefs.setPinned(l)
-                    }
-                },
-                onHide = { hide ->
-                    prefs.setHidden(a.packageName, hide)
-                    if (hide && a.packageName in dockPkgs) prefs.setPinned(dockPkgs - a.packageName)
-                    menuFor = null
-                },
-                onInfo = { menuFor = null; app.apps.openAppInfo(a.packageName) },
-            )
+            menuFor?.let { a ->
+                AppOptions(
+                    a,
+                    pinned = a.packageName in dockPkgs,
+                    hidden = a.packageName in hidden,
+                    onDismiss = { menuFor = null },
+                    onOpen = { menuFor = null; app.apps.launch(a) },
+                    onPin = { pin ->
+                        prefs.setPinned(if (pin) dockPkgs + a.packageName else dockPkgs - a.packageName)
+                        menuFor = null
+                    },
+                    onMove = { d ->
+                        val l = dockPkgs.toMutableList()
+                        val i = l.indexOf(a.packageName)
+                        val j = i + d
+                        if (i >= 0 && j in l.indices) {
+                            l[i] = l[j]; l[j] = a.packageName
+                            prefs.setPinned(l)
+                        }
+                    },
+                    onHide = { hide ->
+                        prefs.setHidden(a.packageName, hide)
+                        if (hide && a.packageName in dockPkgs) prefs.setPinned(dockPkgs - a.packageName)
+                        menuFor = null
+                    },
+                    onInfo = { menuFor = null; app.apps.openAppInfo(a.packageName) },
+                )
+            }
         }
     }
 }

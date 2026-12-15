@@ -45,8 +45,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemawall.launcher.CinemaWallApp
-import com.cinemawall.launcher.data.AiLogic
 import com.cinemawall.launcher.data.AiResults
+import com.cinemawall.launcher.data.DisplayNames
+import com.cinemawall.launcher.ui.AppShell
 import com.cinemawall.launcher.ui.AutoFocus
 import com.cinemawall.launcher.ui.ChannelCard
 import com.cinemawall.launcher.ui.Chip
@@ -61,7 +62,6 @@ import com.cinemawall.launcher.ui.Route
 import com.cinemawall.launcher.ui.RowPad
 import com.cinemawall.launcher.ui.SectionTitle
 import com.cinemawall.launcher.ui.Tab
-import com.cinemawall.launcher.ui.TopBar
 import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.ui.rememberNow
 import com.cinemawall.launcher.ui.tvFocusable
@@ -133,15 +133,15 @@ fun AskAiScreen(nav: Navigator) {
                 spotlight = when {
                     r.live.isNotEmpty() -> {
                         val h = r.live.first()
-                        Spotlight("LIVE TV PICK", "${h.channel.number} · ${h.channel.name}", h.reason.ifBlank { h.now?.title.orEmpty() })
+                        Spotlight("LIVE TV PICK", DisplayNames.cleanChannel(h.channel.name), h.reason.ifBlank { h.now?.title.orEmpty() })
                     }
                     r.movies.isNotEmpty() -> {
                         val h = r.movies.first()
-                        Spotlight("FILM PICK", h.vod.title, h.reason)
+                        Spotlight("FILM PICK", DisplayNames.cleanTitle(h.vod.title), h.reason)
                     }
                     r.series.isNotEmpty() -> {
                         val h = r.series.first()
-                        Spotlight("SERIES PICK", h.series.title, h.reason)
+                        Spotlight("SERIES PICK", DisplayNames.cleanTitle(h.series.title), h.reason)
                     }
                     else -> null
                 }
@@ -151,262 +151,266 @@ fun AskAiScreen(nav: Navigator) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
-        TopBar(
-            Tab.Ask,
-            onTab = { nav.tab(it) },
-            onSearch = { nav.go(Route.Search) },
-            onSettings = { nav.go(Route.Settings) },
-        )
-        Spacer(Modifier.height(22.dp))
+    AppShell(
+        current = Tab.Ask,
+        onTab = { nav.tab(it) },
+        onSearch = { nav.go(Route.Search) },
+        onSettings = { nav.go(Route.Settings) },
+    ) {
+        Column(Modifier.fillMaxSize().padding(start = 32.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)) {
+            Text("Ask AI", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(16.dp))
 
-        if (!configured) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cw.surface).padding(32.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Eyebrow("AI Concierge")
-                Text(
-                    "Ask your TV what to watch",
-                    color = Color.White, fontSize = 34.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    "Connect your Vercel AI Remote address (recommended) or a Google Gemini API key in Settings › AI Concierge. " +
-                        "Once connected, you can pick a mood below or ask by voice from your phone — and Cinema Wall will match what's actually in your library and live guide.",
-                    color = cw.text2, fontSize = 16.sp, lineHeight = 23.sp,
-                )
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Pill("Open Settings", Modifier.focusRequester(firstFocus), primary = true) {
-                        nav.go(Route.Settings)
-                    }
-                }
-            }
-            return@Column
-        }
-
-        // ----- prompt input bar -----
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (editing) {
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium),
-                    cursorBrush = SolidColor(cw.accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { submit(query) }, onDone = { submit(query) }),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(54.dp)
-                        .focusRequester(fieldFocus)
-                        .onFocusChanged {
-                            if (it.isFocused) hadFieldFocus = true
-                            else if (hadFieldFocus) {
-                                editing = false
-                                hadFieldFocus = false
-                            }
-                        }
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(cw.surface2)
-                        .border(2.dp, cw.accent, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                )
-            } else {
-                var boxFocused by remember { mutableStateOf(false) }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(54.dp)
-                        .onFocusChanged { boxFocused = it.isFocused }
-                        .tvFocusable(RoundedCornerShape(16.dp), scale = 1.01f) { editing = true }
-                        .background(if (boxFocused) cw.surface2 else cw.surface)
-                        .padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.CenterStart,
+            if (!configured) {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cw.surface)
+                        .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(22.dp)).padding(32.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    Eyebrow("AI Concierge")
                     Text(
-                        query.ifBlank { "Press OK to type a request, or pick a mood below…" },
-                        color = if (query.isBlank()) cw.muted else Color.White,
-                        fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        "Ask your TV what to watch",
+                        color = Color.White, fontSize = 32.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold,
                     )
-                }
-            }
-            Pill(if (loading) "Thinking…" else "Ask AI", primary = true, icon = Icons.Filled.Search) {
-                if (!loading) submit(query.ifBlank { "What is good on live TV right now?" })
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // ----- one-click D-pad mood chips -----
-        LazyRow(
-            modifier = Modifier.bleed(),
-            contentPadding = RowPad,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            itemsIndexed(quickPrompts, key = { _, p -> p.label }) { i, p ->
-                Chip(
-                    label = p.label,
-                    selected = activeChip == p.label,
-                    modifier = if (i == 0) Modifier.focusRequester(firstFocus) else Modifier,
-                ) {
-                    submit(p.query, p.label)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // ----- results area -----
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            if (loading) {
-                EmptyNote(
-                    "Checking your library & live guide…",
-                    "Asking Gemini for the best picks for “$query”.",
-                    Modifier.fillMaxWidth(),
-                )
-            } else if (error != null) {
-                EmptyNote(
-                    "Couldn't get AI recommendations",
-                    error.orEmpty(),
-                    Modifier.fillMaxWidth(),
-                )
-            } else if (results == null) {
-                EmptyNote(
-                    "Pick a mood above — or ask from your phone",
-                    "Every suggestion is checked against your actual Firestick library and live TV guide, preferring UK and best-quality streams.",
-                    Modifier.fillMaxWidth(),
-                )
-            } else {
-                val r = results!!
-                // Summary + live focused item reason banner
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cw.surface).padding(18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Eyebrow(spotlight?.eyebrow ?: "AI Concierge")
-                        Text(
-                            spotlight?.title ?: r.summary,
-                            color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        val sub = spotlight?.detail?.ifBlank { r.summary } ?: ""
-                        if (sub.isNotBlank() && sub != spotlight?.title) {
-                            Text(sub, color = cw.text2, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "Connect your Vercel AI Remote address (recommended) or a Google Gemini API key in Settings › AI Concierge. " +
+                            "Once connected, pick a mood below or ask by voice from your phone.",
+                        color = cw.text2, fontSize = 16.sp, lineHeight = 23.sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Pill("Open Settings", Modifier.focusRequester(firstFocus), primary = true) {
+                            nav.go(Route.Settings)
                         }
                     }
-                    if (spotlight != null && r.summary.isNotBlank()) {
+                }
+                return@Column
+            }
+
+            // ----- prompt input bar -----
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (editing) {
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium),
+                        cursorBrush = SolidColor(cw.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { submit(query) }, onDone = { submit(query) }),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .focusRequester(fieldFocus)
+                            .onFocusChanged {
+                                if (it.isFocused) hadFieldFocus = true
+                                else if (hadFieldFocus) {
+                                    editing = false
+                                    hadFieldFocus = false
+                                }
+                            }
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(cw.surface2)
+                            .border(2.dp, cw.accent, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                    )
+                } else {
+                    var boxFocused by remember { mutableStateOf(false) }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .onFocusChanged { boxFocused = it.isFocused }
+                            .tvFocusable(RoundedCornerShape(16.dp), scale = 1.01f) { editing = true }
+                            .background(if (boxFocused) cw.surface2 else cw.surface)
+                            .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
                         Text(
-                            r.summary,
-                            color = cw.muted, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(340.dp),
+                            query.ifBlank { "Press OK to type a request, or pick a mood below…" },
+                            color = if (query.isBlank()) cw.muted else Color.White,
+                            fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
+                Pill(if (loading) "Thinking…" else "Ask AI", primary = true, icon = Icons.Filled.Search) {
+                    if (!loading) submit(query.ifBlank { "What is good on live TV right now?" })
+                }
+            }
 
-                if (r.live.isEmpty() && r.movies.isEmpty() && r.series.isEmpty()) {
+            Spacer(Modifier.height(14.dp))
+
+            // ----- one-click D-pad mood chips -----
+            LazyRow(
+                modifier = Modifier.bleed(),
+                contentPadding = RowPad,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                itemsIndexed(quickPrompts, key = { _, p -> p.label }) { i, p ->
+                    Chip(
+                        label = p.label,
+                        selected = activeChip == p.label,
+                        modifier = if (i == 0) Modifier.focusRequester(firstFocus) else Modifier,
+                    ) {
+                        submit(p.query, p.label)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // ----- results area -----
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                if (loading) {
                     EmptyNote(
-                        "No playable matches found in your library",
-                        "Try one of the broader mood buttons above, or check Settings › Live TV & guide if your channels aren't loaded yet.",
+                        "Checking your library & live guide…",
+                        "Asking Gemini for the best picks for “$query”.",
                         Modifier.fillMaxWidth(),
                     )
-                }
-
-                if (r.live.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionTitle("On Live TV now · ${r.live.size}")
-                        LazyRow(
-                            modifier = Modifier.bleed(),
-                            contentPadding = RowPad,
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        ) {
-                            itemsIndexed(r.live, key = { _, h -> "ai-live-" + h.channel.id }) { _, h ->
-                                val badge = AiLogic.qualityBadge(h.channel.name)
-                                ChannelCard(
-                                    channel = h.channel,
-                                    programme = h.now,
-                                    now = now,
-                                    favourite = prefs.isFavourite(h.channel.id),
-                                    width = 216.dp,
-                                    onFocus = {
-                                        val label = if (badge.isNotEmpty()) "LIVE · $badge" else "LIVE TV"
-                                        spotlight = Spotlight(
-                                            label,
-                                            "${h.channel.number} · ${h.channel.name}",
-                                            listOfNotNull(h.now?.title, h.reason.ifBlank { null }).distinct().joinToString(" — "),
-                                        )
-                                    },
-                                    onMenu = { prefs.toggleFavourite(h.channel.id) },
-                                ) { nav.go(Route.PlayLive(h.channel.id)) }
+                } else if (error != null) {
+                    EmptyNote(
+                        "Couldn't get AI recommendations",
+                        error.orEmpty(),
+                        Modifier.fillMaxWidth(),
+                    )
+                } else if (results == null) {
+                    EmptyNote(
+                        "Pick a mood above — or ask from your phone",
+                        "Every suggestion is checked against your actual library and live TV guide, preferring UK and best-quality streams.",
+                        Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    val r = results!!
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cw.surface)
+                            .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(18.dp)).padding(18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Eyebrow(spotlight?.eyebrow ?: "AI Concierge")
+                            Text(
+                                spotlight?.title ?: r.summary,
+                                color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            val sub = spotlight?.detail?.ifBlank { r.summary } ?: ""
+                            if (sub.isNotBlank() && sub != spotlight?.title) {
+                                Text(sub, color = cw.text2, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
+                        if (spotlight != null && r.summary.isNotBlank()) {
+                            Text(
+                                r.summary,
+                                color = cw.muted, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(340.dp),
+                            )
+                        }
                     }
-                }
 
-                if (r.movies.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionTitle("Films in your library · ${r.movies.size}")
-                        LazyRow(
-                            modifier = Modifier.bleed(),
-                            contentPadding = RowPad,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            itemsIndexed(r.movies, key = { _, h -> "ai-movie-" + h.vod.id }) { _, h ->
-                                val m = h.vod
-                                val q = AiLogic.qualityBadge("${m.title} ${m.group}")
-                                val badge = listOfNotNull(m.year, q.ifBlank { null }).joinToString(" · ").ifBlank { "Film" }
-                                PosterCard(
-                                    title = m.title,
-                                    poster = m.poster,
-                                    badge = badge,
-                                    width = 126.dp,
-                                    onFocus = {
-                                        spotlight = Spotlight(
-                                            "FILM · $badge",
-                                            m.title,
-                                            h.reason.ifBlank { m.group },
-                                        )
-                                    },
-                                ) {
-                                    nav.go(Route.PlayVod(m.id, m.title, m.year ?: "Film", m.url, m.poster))
+                    if (r.live.isEmpty() && r.movies.isEmpty() && r.series.isEmpty()) {
+                        EmptyNote(
+                            "No playable matches found in your library",
+                            "Try one of the broader mood buttons above, or check Settings › Live TV & guide if your channels aren't loaded yet.",
+                            Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    if (r.live.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("On Live TV Now · ${r.live.size}")
+                            LazyRow(
+                                modifier = Modifier.bleed(),
+                                contentPadding = RowPad,
+                                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            ) {
+                                itemsIndexed(r.live, key = { _, h -> "ai-live-" + h.channel.id }) { _, h ->
+                                    val cleanName = DisplayNames.cleanChannel(h.channel.name)
+                                    val badge = DisplayNames.qualityTag(h.channel.name)
+                                    ChannelCard(
+                                        channel = h.channel,
+                                        programme = h.now,
+                                        now = now,
+                                        favourite = prefs.isFavourite(h.channel.id),
+                                        width = 220.dp,
+                                        onFocus = {
+                                            val label = if (badge.isNotEmpty()) "LIVE · $badge" else "LIVE TV"
+                                            spotlight = Spotlight(
+                                                label,
+                                                cleanName,
+                                                listOfNotNull(h.now?.title, h.reason.ifBlank { null }).distinct().joinToString(" — "),
+                                            )
+                                        },
+                                        onMenu = { prefs.toggleFavourite(h.channel.id) },
+                                    ) { nav.go(Route.PlayLive(h.channel.id)) }
                                 }
                             }
                         }
                     }
-                }
 
-                if (r.series.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionTitle("Series in your library · ${r.series.size}")
-                        LazyRow(
-                            modifier = Modifier.bleed(),
-                            contentPadding = RowPad,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            itemsIndexed(r.series, key = { _, h -> "ai-series-" + h.series.id }) { _, h ->
-                                val s = h.series
-                                PosterCard(
-                                    title = s.title,
-                                    poster = s.poster,
-                                    badge = "Series",
-                                    width = 126.dp,
-                                    onFocus = {
-                                        spotlight = Spotlight(
-                                            "SERIES",
-                                            s.title,
-                                            h.reason.ifBlank { s.group },
-                                        )
-                                    },
-                                ) { nav.go(Route.SeriesDetail(s.id)) }
+                    if (r.movies.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("Films in Your Library · ${r.movies.size}")
+                            LazyRow(
+                                modifier = Modifier.bleed(),
+                                contentPadding = RowPad,
+                                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            ) {
+                                itemsIndexed(r.movies, key = { _, h -> "ai-movie-" + h.vod.id }) { _, h ->
+                                    val m = h.vod
+                                    val cleanName = DisplayNames.cleanTitle(m.title)
+                                    PosterCard(
+                                        title = m.title,
+                                        poster = m.poster,
+                                        badge = m.year,
+                                        width = 136.dp,
+                                        onFocus = {
+                                            spotlight = Spotlight(
+                                                listOfNotNull("FILM", m.year).joinToString(" · "),
+                                                cleanName,
+                                                h.reason.ifBlank { DisplayNames.cleanGroup(m.group) },
+                                            )
+                                        },
+                                    ) {
+                                        nav.go(Route.PlayVod(m.id, m.title, m.year ?: "Film", m.url, m.poster))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (r.series.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("Series in Your Library · ${r.series.size}")
+                            LazyRow(
+                                modifier = Modifier.bleed(),
+                                contentPadding = RowPad,
+                                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            ) {
+                                itemsIndexed(r.series, key = { _, h -> "ai-series-" + h.series.id }) { _, h ->
+                                    val s = h.series
+                                    PosterCard(
+                                        title = s.title,
+                                        poster = s.poster,
+                                        badge = "Series",
+                                        width = 136.dp,
+                                        onFocus = {
+                                            spotlight = Spotlight(
+                                                "SERIES",
+                                                DisplayNames.cleanTitle(s.title),
+                                                h.reason.ifBlank { DisplayNames.cleanGroup(s.group) },
+                                            )
+                                        },
+                                    ) { nav.go(Route.SeriesDetail(s.id)) }
+                                }
                             }
                         }
                     }

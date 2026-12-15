@@ -38,6 +38,44 @@
     if (/\b(HD|720P?)\b/.test(s)) return 'HD';
     return '';
   }
+  function cleanChannelName(raw) {
+    var s = String(raw || '').trim();
+    s = s.replace(/^\s*(?:\d+\s*·\s*)/, '');
+    for (var i = 0; i < 3; i++) {
+      s = s.replace(/^\s*[\[(|]\s*(?:UK|GB|US|USA|EN|ENG|IE|IRL|VIP|TOP|RAW|4K|UHD|FHD|HD|HEVC)\s*[\])|]\s*[-:|/]*\s*/i, '');
+      s = s.replace(/^\s*(?:UK\/IE|UK|GB|US|USA|EN|ENG|IE|IRL|VIP|TOP|RAW|4K|UHD|FHD|HD|HEVC)\s*(?:[:|\-–—/]+|\s+\|\s*)\s*/i, '');
+    }
+    s = s.replace(/^\s*(?:UK|EN|ENG)\s+(?=[A-Z0-9])/i, '');
+    for (var j = 0; j < 3; j++) {
+      var next = s.replace(/(?:\s*[\[(|•·\-]\s*|\s+)(?:4K|UHD|FHD|HD|SD|HEVC|H\.?265|1080[PI]?|720P?|2160P?|50FPS|60FPS|RAW|VIP|BACKUP|BKP|ALT)\s*[\])|]?\s*$/i, '').trim();
+      if (next.length >= 2) s = next;
+    }
+    return s.replace(/\s{2,}/g, ' ').trim() || String(raw || '').trim();
+  }
+  function cleanDisplayTitle(raw) {
+    var s = String(raw || '').trim();
+    for (var i = 0; i < 3; i++) {
+      s = s.replace(/^\s*[\[(|]\s*(?:UK|GB|US|USA|EN|ENG|4K|UHD|FHD|HD|HEVC|TOP|VIP|NF|NFLX|AMZ|DSNP|HBO)\s*[\])|]\s*[-:|/]*\s*/i, '');
+      s = s.replace(/^\s*(?:UK|GB|US|USA|EN|ENG|4K|UHD|FHD|HD|HEVC|TOP|VIP|NF|NFLX|AMZ|DSNP|HBO)\s*(?:[:|\-–—/]+|\s+\|\s*)\s*/i, '');
+    }
+    s = s.replace(/\s*[\[(]\s*(?:4K|UHD|FHD|HD|SD|HEVC|1080P|720P|2160P|EN|UK|US|MULTI[\s\-]?SUB)\s*[\])]/gi, ' ');
+    for (var k = 0; k < 2; k++) {
+      s = s.replace(/\s+(?:4K|UHD|FHD|HD|HEVC|1080P|720P)\s*$/i, '').replace(/\s*\(\s*(?:19|20)\d\d\s*\)\s*$/, '').trim();
+    }
+    return s.replace(/\s{2,}/g, ' ').trim() || String(raw || '').trim();
+  }
+  var TILE_GRADIENTS = [
+    'linear-gradient(145deg, #2d1638, #11131f)',
+    'linear-gradient(145deg, #162640, #0d111d)',
+    'linear-gradient(145deg, #3a1924, #120e18)',
+    'linear-gradient(145deg, #123134, #0b141a)',
+    'linear-gradient(145deg, #332515, #14110f)',
+  ];
+  function tileGradient(seed) {
+    var h = 0, s = String(seed || '');
+    for (var i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+    return TILE_GRADIENTS[Math.abs(h) % TILE_GRADIENTS.length];
+  }
   function normalizeTitle(raw) {
     return String(raw || '')
       .toLowerCase()
@@ -134,7 +172,7 @@
 
   // ---------- TV status ----------
   function render(st) {
-    $('now').textContent = st.now || 'Not watching live TV';
+    $('now').textContent = st.now ? cleanChannelName(st.now) : 'Not watching live TV';
     $('prog').textContent = st.prog || '';
     var state = st.state || '';
     $('state').textContent = state;
@@ -150,8 +188,9 @@
     $('favwrap').classList.toggle('hidden', favs.length === 0);
     var box = $('favs'); box.innerHTML = '';
     favs.forEach(function (f) {
-      var b = el('button', 'small', f[1]);
-      b.addEventListener('click', function () { send('id:' + f[0], 'Switching to ' + f[1]); });
+      var label = cleanChannelName(f[1]);
+      var b = el('button', 'small', label);
+      b.addEventListener('click', function () { send('id:' + f[0], 'Switching to ' + label); });
       box.appendChild(b);
     });
   }
@@ -400,15 +439,27 @@
       box.appendChild(el('h3', null, 'On Live TV now (' + found.live.length + ')'));
       var ll = el('div', 'list');
       found.live.forEach(function (c) {
+        var cleanName = cleanChannelName(c.name);
+        var q = c.q || detectQuality(c.name);
         var card = el('div', 'ai-card');
+        var logoBox = el('div', 'ch-logo');
+        if (c.logo) {
+          var limg = el('img');
+          limg.src = c.logo; limg.alt = ''; limg.loading = 'lazy';
+          limg.onerror = function () { logoBox.textContent = cleanName.slice(0, 2).toUpperCase(); };
+          logoBox.appendChild(limg);
+        } else {
+          logoBox.textContent = cleanName.slice(0, 2).toUpperCase();
+        }
+        card.appendChild(logoBox);
+
         var body = el('div', 'ai-body');
         var head = el('div', 'ai-head');
         head.appendChild(el('span', 'tag live', 'LIVE'));
-        var q = detectQuality(c.name);
         if (q) head.appendChild(el('span', 'tag ' + (q === '4K' || q === 'HEVC' ? 'q4k' : 'qhd'), q));
         body.appendChild(head);
 
-        body.appendChild(el('div', 'ai-title', (c.n ? c.n + ' · ' : '') + c.name));
+        body.appendChild(el('div', 'ai-title', cleanName));
         if (c.now) body.appendChild(el('div', 'ai-reason', c.now + (c.t ? '  ·  ' + c.t : '')));
         if (c.reason) body.appendChild(el('div', 'ai-meta', '✨ ' + c.reason));
         else if (c.next) body.appendChild(el('div', 'ai-meta', 'Next: ' + c.next));
@@ -423,7 +474,7 @@
 
         var actions = el('div', 'ai-actions');
         var playBtn = el('button', 'primary', '▶ Watch on TV');
-        playBtn.addEventListener('click', function () { send('id:' + c.id, 'Switching TV to ' + c.name); });
+        playBtn.addEventListener('click', function () { send('id:' + c.id, 'Switching TV to ' + cleanName); });
         actions.appendChild(playBtn);
         body.appendChild(actions);
         card.appendChild(body);
@@ -436,6 +487,8 @@
       box.appendChild(el('h3', null, 'Films in your library (' + found.movies.length + ')'));
       var fl = el('div', 'list');
       found.movies.forEach(function (m) {
+        var cleanTitle = cleanDisplayTitle(m.title);
+        var q = m.q || detectQuality(m.title + ' ' + (m.sub || ''));
         var card = el('div', 'ai-card');
         if (m.poster) {
           var img = el('img', 'ai-poster');
@@ -448,11 +501,10 @@
         var body = el('div', 'ai-body');
         var head = el('div', 'ai-head');
         head.appendChild(el('span', 'tag', 'FILM'));
-        var q = detectQuality(m.title + ' ' + (m.sub || ''));
         if (q) head.appendChild(el('span', 'tag ' + (q === '4K' || q === 'HEVC' ? 'q4k' : 'qhd'), q));
         body.appendChild(head);
 
-        body.appendChild(el('div', 'ai-title', m.title));
+        body.appendChild(el('div', 'ai-title', cleanTitle));
         if (m.reason) body.appendChild(el('div', 'ai-reason', m.reason));
         if (m.sub) body.appendChild(el('div', 'ai-meta', m.sub));
 
@@ -460,7 +512,7 @@
         var playBtn = el('button', 'primary', '▶ Play on TV');
         playBtn.addEventListener('click', function () {
           ask({ cmd: 'playmovie', id: m.id }).catch(function () {});
-          toast('Playing ' + m.title + ' on your TV');
+          toast('Playing ' + cleanTitle + ' on your TV');
           setTimeout(poll, 4000);
         });
         actions.appendChild(playBtn);
@@ -475,6 +527,7 @@
       box.appendChild(el('h3', null, 'Series in your library (' + found.series.length + ')'));
       var sl = el('div', 'list');
       found.series.forEach(function (s) {
+        var cleanTitle = cleanDisplayTitle(s.title);
         var card = el('div', 'ai-card');
         if (s.poster) {
           var img = el('img', 'ai-poster');
@@ -489,7 +542,7 @@
         head.appendChild(el('span', 'tag', 'SERIES'));
         body.appendChild(head);
 
-        body.appendChild(el('div', 'ai-title', s.title));
+        body.appendChild(el('div', 'ai-title', cleanTitle));
         if (s.reason) body.appendChild(el('div', 'ai-reason', s.reason));
         if (s.sub) body.appendChild(el('div', 'ai-meta', s.sub));
 
@@ -497,7 +550,7 @@
         var epBtn = el('button', 'primary', 'Pick Episode →');
         epBtn.addEventListener('click', function () {
           showTab('series');
-          openSeries(s);
+          openSeries({ id: s.id, title: cleanTitle });
         });
         actions.appendChild(epBtn);
         body.appendChild(actions);
@@ -598,13 +651,53 @@
     }
   }).catch(function () {});
 
-  // ---------- lists (existing remote tabs) ----------
+  // ---------- lists (visual tiles & channel cards) ----------
   function fillSelect(sel, items, first) {
     var keep = sel.value;
     sel.innerHTML = '';
     if (first) { var o0 = el('option', null, first); o0.value = ''; sel.appendChild(o0); }
-    items.forEach(function (g) { var o = el('option', null, g); o.value = g; sel.appendChild(o); });
+    (items || []).forEach(function (g) {
+      var val = typeof g === 'string' ? g : (g.id || '');
+      var label = typeof g === 'string' ? g : (g.label || g.id || '');
+      var o = el('option', null, label);
+      o.value = val;
+      sel.appendChild(o);
+    });
     if (keep) sel.value = keep;
+  }
+
+  function posterTile(title, sub, poster, quality, onClick) {
+    var cleanTitle = cleanDisplayTitle(title);
+    var q = quality || detectQuality(title + ' ' + (sub || ''));
+    var tile = el('button', 'poster-tile');
+
+    var art = el('div', 'poster-art');
+    art.style.background = tileGradient(cleanTitle);
+    var fallback = el('div', 'poster-fallback', cleanTitle);
+    art.appendChild(fallback);
+    if (poster) {
+      var img = el('img');
+      img.src = poster;
+      img.alt = cleanTitle;
+      img.loading = 'lazy';
+      img.onload = function () { fallback.style.display = 'none'; };
+      img.onerror = function () { img.remove(); };
+      art.appendChild(img);
+    }
+    art.appendChild(el('div', 'poster-scrim'));
+    if (q) {
+      var badge = el('span', 'poster-q tag ' + (q === '4K' || q === 'HEVC' ? 'q4k' : 'qhd'), q);
+      art.appendChild(badge);
+    }
+    tile.appendChild(art);
+
+    var info = el('div', 'poster-info');
+    info.appendChild(el('div', 'poster-title', cleanTitle));
+    if (sub) info.appendChild(el('div', 'poster-sub', sub));
+    tile.appendChild(info);
+
+    tile.addEventListener('click', onClick);
+    return tile;
   }
 
   function pager(listBox, moreBtn, req, row) {
@@ -636,13 +729,33 @@
   var guidePage = pager($('guidelist'), $('guidemore'),
     function () { return { cmd: 'guide', group: $('group').value }; },
     function (c) {
-      var extra = el('div');
-      if (c.now) extra.appendChild(el('div', 'nowline', c.now + (c.t ? '  ·  ' + c.t : '')));
-      if (c.pc >= 0) { var bar = el('div', 'bar'); var i = el('i'); i.style.width = c.pc + '%'; bar.appendChild(i); extra.appendChild(bar); }
-      var b = itemButton(c.n + ' · ' + c.name, c.next ? 'Next: ' + c.next : '', extra);
-      b.dataset.search = (c.name + ' ' + (c.now || '') + ' ' + (c.next || '')).toLowerCase();
-      b.addEventListener('click', function () { send('id:' + c.id, 'Switching to ' + c.name); });
-      return b;
+      var cleanName = cleanChannelName(c.name);
+      var q = c.q || detectQuality(c.name);
+      var card = el('button', 'ch-card');
+      var logoBox = el('div', 'ch-logo');
+      if (c.logo) {
+        var img = el('img');
+        img.src = c.logo; img.alt = ''; img.loading = 'lazy';
+        img.onerror = function () { logoBox.textContent = cleanName.slice(0, 2).toUpperCase(); };
+        logoBox.appendChild(img);
+      } else {
+        logoBox.textContent = cleanName.slice(0, 2).toUpperCase();
+      }
+      card.appendChild(logoBox);
+
+      var body = el('div', 'ch-body');
+      var top = el('div', 'ch-top');
+      top.appendChild(el('div', 'ch-name', cleanName));
+      if (q) top.appendChild(el('span', 'tag ' + (q === '4K' || q === 'HEVC' ? 'q4k' : 'qhd'), q));
+      body.appendChild(top);
+      if (c.now) body.appendChild(el('div', 'ch-now', c.now + (c.t ? '  ·  ' + c.t : '')));
+      if (c.pc >= 0) { var bar = el('div', 'bar'); var fill = el('i'); fill.style.width = c.pc + '%'; bar.appendChild(fill); body.appendChild(bar); }
+      if (c.next) body.appendChild(el('div', 'ch-next', 'Next: ' + c.next));
+      card.appendChild(body);
+
+      card.dataset.search = (cleanName + ' ' + (c.now || '') + ' ' + (c.next || '')).toLowerCase();
+      card.addEventListener('click', function () { send('id:' + c.id, 'Switching to ' + cleanName); });
+      return card;
     });
   $('group').addEventListener('change', function () { store('cw_group', $('group').value); $('gq').value = ''; guidePage(true); });
   $('gq').addEventListener('input', function () {
@@ -656,9 +769,12 @@
   var filmPage = pager($('filmlist'), $('filmmore'),
     function () { return { cmd: 'movies', q: $('fq').value.trim(), cat: $('fcat').value }; },
     function (m) {
-      var b = itemButton(m.title, m.sub);
-      b.addEventListener('click', function () { ask({ cmd: 'playmovie', id: m.id }).catch(function () {}); toast('Playing ' + m.title + ' on the TV'); setTimeout(poll, 4000); });
-      return b;
+      var cleanTitle = cleanDisplayTitle(m.title);
+      return posterTile(cleanTitle, m.sub, m.poster, m.q, function () {
+        ask({ cmd: 'playmovie', id: m.id }).catch(function () {});
+        toast('Playing ' + cleanTitle + ' on the TV');
+        setTimeout(poll, 4000);
+      });
     });
   $('fgo').addEventListener('click', function () { $('fq').blur(); filmPage(true); });
   $('fq').addEventListener('keydown', function (e) { if (e.key === 'Enter') { $('fq').blur(); filmPage(true); } });
@@ -668,9 +784,10 @@
   var seriesPage = pager($('serieslist'), $('seriesmore'),
     function () { return { cmd: 'series', q: $('sq').value.trim(), cat: $('scat').value }; },
     function (s) {
-      var b = itemButton(s.title, s.sub);
-      b.addEventListener('click', function () { openSeries(s); });
-      return b;
+      var cleanTitle = cleanDisplayTitle(s.title);
+      return posterTile(cleanTitle, s.sub, s.poster, s.q, function () {
+        openSeries({ id: s.id, title: cleanTitle });
+      });
     });
   $('sgo').addEventListener('click', function () { $('sq').blur(); seriesPage(true); });
   $('sq').addEventListener('keydown', function (e) { if (e.key === 'Enter') { $('sq').blur(); seriesPage(true); } });

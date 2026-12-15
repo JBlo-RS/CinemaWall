@@ -1,9 +1,11 @@
 package com.cinemawall.launcher.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,9 +29,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemawall.launcher.data.Channel
+import com.cinemawall.launcher.data.DisplayNames
 import com.cinemawall.launcher.data.Programme
 
-private val bottomFade = Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xD90A0610))
+private val bottomFade = Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xE608090E))
 
 @Composable
 fun ChannelCard(
@@ -38,40 +41,50 @@ fun ChannelCard(
     now: Long,
     favourite: Boolean,
     modifier: Modifier = Modifier,
-    width: Dp = 212.dp,
+    width: Dp = 220.dp,
     onFocus: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    val cleanName = DisplayNames.cleanChannel(channel.name)
+    val quality = DisplayNames.qualityTag(channel.name)
     Box(
         modifier
             .width(width).height(width * 9f / 16f)
             .tvFocusable(RoundedCornerShape(14.dp), onFocus = onFocus, onMenu = onMenu, onClick = onClick)
+            .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(14.dp))
     ) {
-        Artwork(channel.logo, programme?.title ?: channel.name, Modifier.fillMaxSize(), logo = true)
-        Box(
-            Modifier.padding(8.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xB80A0610))
-                .padding(horizontal = 8.dp, vertical = 4.dp)
+        Artwork(channel.logo, programme?.title ?: cleanName, Modifier.fillMaxSize(), logo = true)
+        Row(
+            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                "${channel.number} · ${channel.name}", color = Color.White, fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (favourite) {
-            Icon(
-                Icons.Filled.Star, "Favourite", tint = LocalCw.current.accent,
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(18.dp),
-            )
+            Box(
+                Modifier.weight(1f, fill = false).clip(RoundedCornerShape(7.dp)).background(Color(0xBD08090E))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    cleanName, color = Color.White, fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (quality.isNotEmpty()) QualityBadge(quality)
+                if (favourite) {
+                    Icon(Icons.Filled.Star, "Favourite", tint = LocalCw.current.accent, modifier = Modifier.size(16.dp))
+                }
+            }
         }
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().background(bottomFade)
-                .padding(start = 12.dp, end = 12.dp, top = 22.dp, bottom = 10.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 24.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                programme?.title ?: channel.group.ifBlank { "Live" }, color = Color.White, fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                programme?.title ?: DisplayNames.cleanGroup(channel.group).ifBlank { "Live" },
+                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (programme != null) ProgressLine(programme.progress(now), Modifier.fillMaxWidth())
         }
@@ -85,23 +98,27 @@ fun WideCard(
     art: String?,
     progress: Float?,
     modifier: Modifier = Modifier,
-    width: Dp = 212.dp,
+    width: Dp = 220.dp,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
-    Column(modifier.width(width), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val cleanTitle = DisplayNames.cleanTitle(title)
+    Column(modifier.width(width), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(
             Modifier.fillMaxWidth().height(width * 9f / 16f)
                 .tvFocusable(RoundedCornerShape(14.dp), onFocus = onFocus, onClick = onClick)
+                .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(14.dp))
         ) {
-            Artwork(art, title, Modifier.fillMaxSize())
+            Artwork(art, cleanTitle, Modifier.fillMaxSize())
             if (progress != null) {
-                ProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth())
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 6.dp)) {
+                    ProgressLine(progress, Modifier.fillMaxWidth())
+                }
             }
         }
-        Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (subtitle != null) {
-            Text(subtitle, color = LocalCw.current.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(cleanTitle, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!subtitle.isNullOrBlank()) {
+            Text(subtitle, color = LocalCw.current.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -112,29 +129,45 @@ fun PosterCard(
     poster: String?,
     badge: String?,
     modifier: Modifier = Modifier,
-    width: Dp = 124.dp,
+    width: Dp = 136.dp,
+    showCaption: Boolean = true,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier.width(width).height(width * 1.5f)
-            .tvFocusable(RoundedCornerShape(12.dp), onFocus = onFocus, onClick = onClick)
-    ) {
-        Artwork(poster, title, Modifier.fillMaxSize())
-        if (poster.isNullOrBlank()) {
-            Text(
-                title, color = Color.White, fontSize = 17.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold,
-                lineHeight = 18.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(12.dp),
-            )
-        }
-        if (badge != null) {
-            Box(
-                Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xB80A0610)).padding(horizontal = 7.dp, vertical = 3.dp)
-            ) {
-                Text(badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    val cleanTitle = DisplayNames.cleanTitle(title)
+    val quality = DisplayNames.qualityTag(title)
+    Column(modifier.width(width), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Box(
+            Modifier.fillMaxWidth().height(width * 1.48f)
+                .tvFocusable(RoundedCornerShape(14.dp), onFocus = onFocus, onClick = onClick)
+                .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(14.dp))
+        ) {
+            Artwork(poster, cleanTitle, Modifier.fillMaxSize())
+            if (poster.isNullOrBlank()) {
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xCC08090E))))
+                Text(
+                    cleanTitle, color = Color.White, fontSize = 16.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold,
+                    lineHeight = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.CenterStart).padding(12.dp),
+                )
             }
+            if (quality.isNotEmpty()) {
+                Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { QualityBadge(quality) }
+            }
+            if (!badge.isNullOrBlank()) {
+                Box(
+                    Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xC808090E)).padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+        }
+        if (showCaption) {
+            Text(
+                cleanTitle, color = LocalCw.current.text2, fontSize = 13.sp,
+                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
