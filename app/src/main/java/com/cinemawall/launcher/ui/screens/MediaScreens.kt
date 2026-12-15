@@ -48,82 +48,58 @@ import coil.compose.AsyncImage
 import com.cinemawall.launcher.CinemaWallApp
 import com.cinemawall.launcher.data.DisplayNames
 import com.cinemawall.launcher.data.Episode
+import com.cinemawall.launcher.data.MediaMeta
 import com.cinemawall.launcher.data.Series
 import com.cinemawall.launcher.data.episodeKey
 import com.cinemawall.launcher.data.matches
 import com.cinemawall.launcher.ui.AppShell
 import com.cinemawall.launcher.ui.AutoFocus
 import com.cinemawall.launcher.ui.Chip
+import com.cinemawall.launcher.ui.DarkBackdropFallback
 import com.cinemawall.launcher.ui.DisplayFont
 import com.cinemawall.launcher.ui.EmptyNote
-import com.cinemawall.launcher.ui.Eyebrow
+import com.cinemawall.launcher.ui.GlassActionPill
+import com.cinemawall.launcher.ui.GlassMetaPill
 import com.cinemawall.launcher.ui.LocalCw
 import com.cinemawall.launcher.ui.Navigator
-import com.cinemawall.launcher.ui.Pill
 import com.cinemawall.launcher.ui.PosterCard
-import com.cinemawall.launcher.ui.QualityBadge
 import com.cinemawall.launcher.ui.Route
 import com.cinemawall.launcher.ui.RowPad
-import com.cinemawall.launcher.ui.SceneArt
 import com.cinemawall.launcher.ui.Tab
 import com.cinemawall.launcher.ui.WideCard
 import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.ui.clock
 import com.cinemawall.launcher.ui.rememberNow
+import kotlinx.coroutines.delay
 
-/** Full-width NexTV / Netflix cinematic banner showing the focused film or series. */
+/** Full-bleed NexTV backdrop behind the top of Movies and Series browsers. */
 @Composable
-private fun CinemaHero(
-    eyebrow: String,
-    title: String,
-    quality: String,
-    meta: String,
-    poster: String?,
-) {
-    val cw = LocalCw.current
-    val cleanTitle = DisplayNames.cleanTitle(title)
-    Box(
-        Modifier.fillMaxWidth().height(216.dp).clip(RoundedCornerShape(22.dp))
-            .border(1.dp, Color(0x1CFFFFFF), RoundedCornerShape(22.dp))
-    ) {
-        SceneArt(cleanTitle, Modifier.fillMaxSize())
-        if (!poster.isNullOrBlank()) {
-            AsyncImage(
-                poster, null,
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(360.dp),
-                contentScale = ContentScale.Crop,
-            )
+private fun FullBleedBackdrop(imageUrl: String?, seed: String, heightFraction: Float = 0.56f) {
+    Box(Modifier.fillMaxWidth().fillMaxHeight(heightFraction)) {
+        DarkBackdropFallback(seed, Modifier.fillMaxSize())
+        if (!imageUrl.isNullOrBlank()) {
+            AsyncImage(imageUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         Box(
             Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(
-                    0f to cw.tint.copy(alpha = 0.98f),
-                    0.52f to cw.tint.copy(alpha = 0.85f),
-                    0.82f to cw.tint.copy(alpha = 0.25f),
+                    0f to Color.Black,
+                    0.38f to Color(0xDB000000),
+                    0.70f to Color(0x40000000),
                     1f to Color.Transparent,
                 )
             )
         )
         Box(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0.5f to Color.Transparent, 1f to cw.tint.copy(alpha = 0.85f))
+                Brush.verticalGradient(
+                    0f to Color(0x45000000),
+                    0.50f to Color.Transparent,
+                    0.84f to Color(0xDB000000),
+                    1f to Color.Black,
+                )
             )
         )
-        Column(
-            Modifier.align(Alignment.CenterStart).padding(horizontal = 36.dp).widthIn(max = 680.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Eyebrow(DisplayNames.cleanGroup(eyebrow))
-                if (quality.isNotEmpty()) QualityBadge(quality)
-            }
-            Text(
-                cleanTitle, color = Color.White, fontSize = 38.sp, lineHeight = 42.sp,
-                fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            Text(meta, color = cw.text2, fontSize = 15.sp, maxLines = 1)
-        }
     }
 }
 
@@ -141,53 +117,84 @@ fun MoviesScreen(nav: Navigator) {
     val first = remember { FocusRequester() }
     AutoFocus(first, group)
 
+    val featId = featured?.id
+    val featMeta by produceState<MediaMeta?>(featId?.let { app.iptv.cachedMeta(it) }, featId) {
+        if (featId == null) value = null else {
+            value = app.iptv.cachedMeta(featId)
+            delay(200)
+            value = app.iptv.mediaMeta(featId)
+        }
+    }
+
     AppShell(
         current = Tab.Movies,
         onTab = { nav.tab(it) },
         onSearch = { nav.go(Route.Search) },
         onSettings = { nav.go(Route.Settings) },
     ) {
-        Column(Modifier.fillMaxSize().padding(start = 32.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)) {
-            if (lib.movies == 0) {
-                Text("Movies", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
-                Spacer(Modifier.height(18.dp))
-                EmptyNote(
-                    if (iptv.loading) "Loading films…" else "No films yet",
-                    "Films appear here when your IPTV playlist includes video on demand (VOD).",
-                )
-            } else {
-                CinemaHero(
-                    eyebrow = featured?.group?.ifBlank { null } ?: "Film",
-                    title = featured?.title ?: "",
-                    quality = featured?.let { DisplayNames.qualityTag("${it.title} ${it.group}") }.orEmpty(),
-                    meta = listOfNotNull(featured?.year, "Press OK to watch").joinToString("  ·  "),
-                    poster = featured?.poster,
-                )
-                Spacer(Modifier.height(18.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Movies", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    Text("  · ${shown.size}", color = cw.muted, fontSize = 15.sp)
-                    Spacer(Modifier.width(22.dp))
-                    LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(groups, key = { it }) { g -> Chip(DisplayNames.cleanGroup(g), g == group) { group = g; focusedIdx = 0 } }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            if (featured != null) {
+                FullBleedBackdrop(featMeta?.backdrop ?: featured.poster, featured.title)
+            }
+            Column(Modifier.fillMaxSize().padding(start = 74.dp, end = 36.dp, top = 34.dp, bottom = 18.dp)) {
+                if (lib.movies == 0) {
+                    Text("Movies", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
+                    Spacer(Modifier.height(18.dp))
+                    EmptyNote(
+                        if (iptv.loading) "Loading films…" else "No films yet",
+                        "Films appear here when your IPTV playlist includes video on demand (VOD).",
+                    )
+                } else {
+                    Column(Modifier.height(190.dp).widthIn(max = 620.dp), verticalArrangement = Arrangement.Bottom) {
+                        val cleanTitle = featured?.let { DisplayNames.cleanTitle(it.title) }.orEmpty()
+                        val quality = featured?.let { DisplayNames.qualityTag("${it.title} ${it.group}") }.orEmpty()
+                        Text(
+                            cleanTitle.uppercase(), color = Color.White, fontSize = 36.sp, lineHeight = 40.sp,
+                            fontFamily = DisplayFont, fontWeight = FontWeight.Black,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            featMeta?.plot ?: featMeta?.genre ?: featured?.group?.let { DisplayNames.cleanGroup(it) }.orEmpty(),
+                            color = Color(0xFFD0D4DE), fontSize = 13.sp, lineHeight = 19.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GlassMetaPill("My library")
+                            featMeta?.rating?.let { GlassMetaPill("★ $it", highlight = true) }
+                            (featMeta?.releaseDate ?: featured?.year)?.let { GlassMetaPill(it) }
+                            featMeta?.duration?.let { GlassMetaPill(it) }
+                            if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
+                        }
                     }
-                }
-                Spacer(Modifier.height(12.dp))
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(7),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                    contentPadding = RowPad,
-                    modifier = Modifier.weight(1f).bleed(),
-                ) {
-                    items(shown.size) { i ->
-                        val m = shown[i] ?: return@items
-                        PosterCard(
-                            m.title, m.poster, m.year,
-                            modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
-                            width = 136.dp,
-                            onFocus = { focusedIdx = i },
-                        ) { nav.go(Route.PlayVod(m.id, m.title, m.year ?: "Film", m.url, m.poster)) }
+
+                    Spacer(Modifier.height(18.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Movies", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("  · ${shown.size}", color = cw.muted, fontSize = 14.sp)
+                        Spacer(Modifier.width(20.dp))
+                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(groups, key = { it }) { g -> Chip(DisplayNames.cleanGroup(g), g == group) { group = g; focusedIdx = 0 } }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(7),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = RowPad,
+                        modifier = Modifier.weight(1f).bleed(),
+                    ) {
+                        items(shown.size) { i ->
+                            val m = shown[i] ?: return@items
+                            PosterCard(
+                                m.title, m.poster, m.year,
+                                modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                                width = 134.dp,
+                                onFocus = { focusedIdx = i },
+                            ) { nav.go(Route.MovieDetail(m.id)) }
+                        }
                     }
                 }
             }
@@ -209,62 +216,217 @@ fun SeriesScreen(nav: Navigator) {
     val first = remember { FocusRequester() }
     AutoFocus(first, group)
 
+    val featId = featured?.id
+    val featMeta by produceState<MediaMeta?>(featId?.let { app.iptv.cachedMeta(it) }, featId) {
+        if (featId == null) value = null else {
+            value = app.iptv.cachedMeta(featId)
+            delay(200)
+            value = app.iptv.mediaMeta(featId)
+        }
+    }
+
     AppShell(
         current = Tab.Series,
         onTab = { nav.tab(it) },
         onSearch = { nav.go(Route.Search) },
         onSettings = { nav.go(Route.Settings) },
     ) {
-        Column(Modifier.fillMaxSize().padding(start = 32.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)) {
-            if (lib.series == 0) {
-                Text("Series", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
-                Spacer(Modifier.height(18.dp))
-                EmptyNote(
-                    if (iptv.loading) "Loading series…" else "No series yet",
-                    "Series appear here when your IPTV playlist includes TV shows with episode numbers.",
-                )
-            } else {
-                CinemaHero(
-                    eyebrow = featured?.group?.ifBlank { null } ?: "Series",
-                    title = featured?.title ?: "",
-                    quality = featured?.let { DisplayNames.qualityTag("${it.title} ${it.group}") }.orEmpty(),
-                    meta = featured?.let {
-                        if (it.episodeCount == 0) "Press OK for episodes"
-                        else "${it.episodeCount} episodes  ·  Press OK for episodes"
-                    } ?: "",
-                    poster = featured?.poster,
-                )
-                Spacer(Modifier.height(18.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Series", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    Text("  · ${shown.size}", color = cw.muted, fontSize = 15.sp)
-                    Spacer(Modifier.width(22.dp))
-                    LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(groups, key = { it }) { g -> Chip(DisplayNames.cleanGroup(g), g == group) { group = g; focusedIdx = 0 } }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            if (featured != null) {
+                FullBleedBackdrop(featMeta?.backdrop ?: featured.poster, featured.title)
+            }
+            Column(Modifier.fillMaxSize().padding(start = 74.dp, end = 36.dp, top = 34.dp, bottom = 18.dp)) {
+                if (lib.series == 0) {
+                    Text("Series", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
+                    Spacer(Modifier.height(18.dp))
+                    EmptyNote(
+                        if (iptv.loading) "Loading series…" else "No series yet",
+                        "Series appear here when your IPTV playlist includes TV shows with episode numbers.",
+                    )
+                } else {
+                    Column(Modifier.height(190.dp).widthIn(max = 620.dp), verticalArrangement = Arrangement.Bottom) {
+                        val cleanTitle = featured?.let { DisplayNames.cleanTitle(it.title) }.orEmpty()
+                        val quality = featured?.let { DisplayNames.qualityTag("${it.title} ${it.group}") }.orEmpty()
+                        Text(
+                            cleanTitle.uppercase(), color = Color.White, fontSize = 36.sp, lineHeight = 40.sp,
+                            fontFamily = DisplayFont, fontWeight = FontWeight.Black,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            featMeta?.plot ?: featMeta?.genre ?: featured?.group?.let { DisplayNames.cleanGroup(it) }.orEmpty(),
+                            color = Color(0xFFD0D4DE), fontSize = 13.sp, lineHeight = 19.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GlassMetaPill("My library")
+                            featMeta?.rating?.let { GlassMetaPill("★ $it", highlight = true) }
+                            featMeta?.releaseDate?.let { GlassMetaPill(it) }
+                            if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
+                        }
                     }
-                }
-                Spacer(Modifier.height(12.dp))
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(7),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                    contentPadding = RowPad,
-                    modifier = Modifier.weight(1f).bleed(),
-                ) {
-                    items(shown.size) { i ->
-                        val s = shown[i] ?: return@items
-                        PosterCard(
-                            s.title, s.poster, if (s.episodeCount == 0) null else "${s.episodeCount} eps",
-                            modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
-                            width = 136.dp,
-                            onFocus = { focusedIdx = i },
-                        ) { nav.go(Route.SeriesDetail(s.id)) }
+
+                    Spacer(Modifier.height(18.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Series", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("  · ${shown.size}", color = cw.muted, fontSize = 14.sp)
+                        Spacer(Modifier.width(20.dp))
+                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(groups, key = { it }) { g -> Chip(DisplayNames.cleanGroup(g), g == group) { group = g; focusedIdx = 0 } }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(7),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = RowPad,
+                        modifier = Modifier.weight(1f).bleed(),
+                    ) {
+                        items(shown.size) { i ->
+                            val s = shown[i] ?: return@items
+                            PosterCard(
+                                s.title, s.poster, if (s.episodeCount == 0) null else "${s.episodeCount} eps",
+                                modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                                width = 134.dp,
+                                onFocus = { focusedIdx = i },
+                            ) { nav.go(Route.SeriesDetail(s.id)) }
+                        }
                     }
                 }
             }
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// NexTV-style Movie Detail Screen (House of the Dragon layout)
+// ---------------------------------------------------------------------------
+
+@Composable
+fun MovieDetailScreen(nav: Navigator, id: String) {
+    val app = CinemaWallApp.instance
+    val prefs = app.prefs
+    val iptv by app.iptv.state.collectAsState()
+    val now = rememberNow()
+    val movie = remember(iptv.library.version, id) { app.iptv.library.movie(id) }
+
+    if (movie == null) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            Text("This film isn't in your playlist any more.", color = Color.White, fontSize = 20.sp)
+        }
+        return
+    }
+
+    val cleanTitle = DisplayNames.cleanTitle(movie.title)
+    val cleanGroup = DisplayNames.cleanGroup(movie.group).ifBlank { "Film" }
+    val quality = DisplayNames.qualityTag("${movie.title} ${movie.group}")
+    val meta by produceState(app.iptv.cachedMeta(movie.id) ?: MediaMeta(), movie.id) {
+        value = app.iptv.mediaMeta(movie.id)
+    }
+    val resumePos = prefs.resumePosition(movie.id)
+    val inWatchlist = prefs.isInWatchlist(movie.id)
+    val playFocus = remember { FocusRequester() }
+    AutoFocus(playFocus)
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        // Full-bleed widescreen backdrop across the entire screen
+        DarkBackdropFallback(cleanTitle, Modifier.fillMaxSize())
+        val backdrop = meta.backdrop ?: movie.poster
+        if (!backdrop.isNullOrBlank()) {
+            AsyncImage(backdrop, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.horizontalGradient(
+                    0f to Color(0xF0000000),
+                    0.46f to Color(0xB8000000),
+                    0.82f to Color(0x33000000),
+                    1f to Color.Transparent,
+                )
+            )
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(0f to Color(0x45000000), 0.55f to Color.Transparent, 1f to Color(0xEB000000))
+            )
+        )
+
+        Column(Modifier.fillMaxSize().padding(horizontal = 52.dp, vertical = 34.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlassActionPill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { nav.back() }
+                Spacer(Modifier.weight(1f))
+                Text(clock(now), color = Color(0xCCFFFFFF), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(
+                    cleanTitle.uppercase(),
+                    color = Color.White, fontSize = 50.sp, lineHeight = 52.sp,
+                    fontFamily = DisplayFont, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+
+                // NexTV frosted metadata pills
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlassMetaPill("My library")
+                    meta.rating?.let { GlassMetaPill("★ $it", highlight = true) }
+                    (meta.releaseDate ?: movie.year)?.let { GlassMetaPill(it) }
+                    meta.duration?.let { GlassMetaPill(it) }
+                    if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
+                }
+
+                // NexTV frosted dark-glass synopsis box
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x6E121318))
+                        .border(1.dp, Color(0x2BFFFFFF), RoundedCornerShape(14.dp))
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        meta.plot ?: "Ready to stream in $cleanGroup.",
+                        color = Color(0xFFE4E7EF), fontSize = 14.sp, lineHeight = 21.sp,
+                        maxLines = 5, overflow = TextOverflow.Ellipsis,
+                    )
+                    val extra = listOfNotNull(
+                        meta.genre,
+                        meta.cast?.let { "Cast: $it" },
+                    ).joinToString("  ·  ")
+                    if (extra.isNotBlank()) {
+                        Text(extra, color = Color(0xFF9EA5B8), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                // NexTV frosted action buttons
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    GlassActionPill(
+                        label = if (resumePos > 30_000L) "Resume film" else "Play film",
+                        modifier = Modifier.focusRequester(playFocus),
+                        icon = Icons.Filled.PlayArrow,
+                    ) {
+                        nav.go(Route.PlayVod(movie.id, movie.title, movie.year ?: "Film", movie.url, meta.backdrop ?: movie.poster))
+                    }
+                    GlassActionPill(
+                        label = if (inWatchlist) "✓ In my watchlist" else "+ Add to my watchlist",
+                    ) {
+                        prefs.toggleWatchlist(movie.id)
+                    }
+                }
+            }
+            Spacer(Modifier.height(28.dp))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// NexTV-style Series Detail Screen (House of the Dragon layout)
+// ---------------------------------------------------------------------------
 
 private fun episodeRoute(s: Series, e: Episode) = Route.PlayVod(
     key = episodeKey(s.id, e),
@@ -279,13 +441,12 @@ private fun episodeRoute(s: Series, e: Episode) = Route.PlayVod(
 fun SeriesDetailScreen(nav: Navigator, id: String) {
     val app = CinemaWallApp.instance
     val prefs = app.prefs
-    val cw = LocalCw.current
     val iptv by app.iptv.state.collectAsState()
     val now = rememberNow()
     val series = remember(iptv.library.version, id) { app.iptv.library.seriesById(id) }
 
     if (series == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             Text("This series isn't in your playlist any more.", color = Color.White, fontSize = 20.sp)
         }
         return
@@ -298,6 +459,10 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
     val loaded by produceState<List<Episode>?>(series.episodes.ifEmpty { null }, series.id) {
         value = try { app.iptv.episodes(series) } catch (_: Exception) { emptyList() }
     }
+    val meta by produceState(app.iptv.cachedMeta(series.id) ?: MediaMeta(), series.id, loaded) {
+        value = app.iptv.cachedMeta(series.id) ?: app.iptv.mediaMeta(series.id)
+    }
+
     val allEpisodes = loaded ?: emptyList()
     val seasons = allEpisodes.map { it.season }.distinct().sorted()
     val lastUrl = prefs.lastEpisode(series.id)
@@ -306,75 +471,122 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
     val season = seasonPick ?: resumeTarget?.season ?: seasons.firstOrNull() ?: 1
     val episodes = allEpisodes.filter { it.season == season }
     val progress = prefs.resumeList().associateBy { it.key }
+    val inWatchlist = prefs.isInWatchlist(series.id)
     val playFocus = remember { FocusRequester() }
     AutoFocus(playFocus, resumeTarget != null)
 
-    Box(Modifier.fillMaxSize()) {
-        SceneArt(cleanTitle, Modifier.fillMaxSize())
-        if (!series.poster.isNullOrBlank()) {
-            AsyncImage(
-                series.poster, null, Modifier.align(Alignment.TopEnd).fillMaxHeight().width(520.dp),
-                contentScale = ContentScale.Crop,
-            )
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        DarkBackdropFallback(cleanTitle, Modifier.fillMaxSize())
+        val backdrop = meta.backdrop ?: series.poster
+        if (!backdrop.isNullOrBlank()) {
+            AsyncImage(backdrop, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         Box(
             Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(0f to cw.tint.copy(alpha = 0.98f), 0.5f to cw.tint.copy(alpha = 0.78f), 0.88f to Color.Transparent)
+                Brush.horizontalGradient(
+                    0f to Color(0xF0000000),
+                    0.48f to Color(0xBA000000),
+                    0.85f to Color(0x2E000000),
+                    1f to Color.Transparent,
+                )
             )
         )
         Box(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0.45f to Color.Transparent, 1f to cw.base)
+                Brush.verticalGradient(0f to Color(0x40000000), 0.45f to Color.Transparent, 0.85f to Color(0xE8000000), 1f to Color.Black)
             )
         )
 
-        Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 52.dp, vertical = 28.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Pill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { nav.back() }
+                GlassActionPill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { nav.back() }
                 Spacer(Modifier.weight(1f))
-                Text(clock(now), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text(clock(now), color = Color(0xCCFFFFFF), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
+
             Spacer(Modifier.weight(1f))
-            Column(Modifier.widthIn(max = 660.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Eyebrow(cleanGroup)
-                    if (quality.isNotEmpty()) QualityBadge(quality)
+
+            Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    cleanTitle.uppercase(),
+                    color = Color.White, fontSize = 46.sp, lineHeight = 48.sp,
+                    fontFamily = DisplayFont, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+
+                // NexTV frosted metadata pills
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlassMetaPill("My library")
+                    meta.rating?.let { GlassMetaPill("★ $it", highlight = true) }
+                    meta.releaseDate?.let { GlassMetaPill(it) }
+                    if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
+                    if (allEpisodes.isNotEmpty()) {
+                        GlassMetaPill("${seasons.size}S · ${allEpisodes.size} eps")
+                    }
                 }
-                Text(
-                    cleanTitle, color = Color.White, fontSize = 50.sp, lineHeight = 54.sp, fontFamily = DisplayFont,
-                    fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    when {
-                        loaded == null -> "Loading episodes…"
-                        allEpisodes.isEmpty() -> "No episodes available"
-                        else -> "${seasons.size} season${if (seasons.size == 1) "" else "s"}  ·  ${allEpisodes.size} episodes"
-                    },
-                    color = cw.text2, fontSize = 15.sp,
-                )
-                if (resumeTarget != null) {
-                    val label = (if (lastUrl != null) "Resume" else "Play") + " S${resumeTarget.season} · E${resumeTarget.episode}"
-                    Row(Modifier.padding(top = 6.dp)) {
-                        Pill(label, Modifier.focusRequester(playFocus), primary = true, icon = Icons.Filled.PlayArrow) {
+
+                // NexTV frosted dark-glass synopsis box
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x6E121318))
+                        .border(1.dp, Color(0x2BFFFFFF), RoundedCornerShape(14.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        meta.plot ?: when {
+                            loaded == null -> "Loading episodes and details…"
+                            allEpisodes.isEmpty() -> "No episodes available."
+                            else -> "$cleanGroup · ${seasons.size} season${if (seasons.size == 1) "" else "s"}, ${allEpisodes.size} episodes."
+                        },
+                        color = Color(0xFFE4E7EF), fontSize = 13.5.sp, lineHeight = 20.sp,
+                        maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    )
+                    meta.genre?.let {
+                        Text(it, color = Color(0xFF9EA5B8), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                // NexTV frosted action buttons
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (resumeTarget != null) {
+                        val label = (if (lastUrl != null) "Resume" else "Season ${resumeTarget.season} episode ${resumeTarget.episode}")
+                        GlassActionPill(
+                            label = label,
+                            modifier = Modifier.focusRequester(playFocus),
+                            icon = Icons.Filled.PlayArrow,
+                        ) {
                             nav.go(episodeRoute(series, resumeTarget))
                         }
                     }
+                    GlassActionPill(
+                        label = if (inWatchlist) "✓ In my watchlist" else "+ Add to my watchlist",
+                        modifier = if (resumeTarget == null) Modifier.focusRequester(playFocus) else Modifier,
+                    ) {
+                        prefs.toggleWatchlist(series.id)
+                    }
                 }
             }
-            Spacer(Modifier.height(22.dp))
+
+            Spacer(Modifier.height(18.dp))
+
+            // Seasons + horizontal 16:9 episode strip
             LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(seasons, key = { it }) { s -> Chip("Season $s", s == season) { seasonPick = s } }
             }
-            Spacer(Modifier.height(14.dp))
-            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Spacer(Modifier.height(10.dp))
+            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 itemsIndexed(episodes) { _, e ->
                     val p = progress[episodeKey(series.id, e)] ?: progress["e:${e.url}"]
                     val cleanEpTitle = DisplayNames.cleanTitle(e.title)
                     WideCard(
                         "E${e.episode} · $cleanEpTitle",
                         if (p != null) "${((p.duration - p.position) / 60_000L).coerceAtLeast(0)} min left" else null,
-                        e.still ?: series.poster,
+                        e.still ?: meta.backdrop ?: series.poster,
                         p?.progress,
+                        width = 216.dp,
                     ) { nav.go(episodeRoute(series, e)) }
                 }
             }

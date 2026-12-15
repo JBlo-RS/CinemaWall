@@ -81,6 +81,17 @@ data class Programme(
         if (stop <= start) 0f else ((now - start).toFloat() / (stop - start)).coerceIn(0f, 1f)
 }
 
+/** Rich film or series details fetched on demand from Xtream (backdrop, synopsis, rating). */
+data class MediaMeta(
+    val backdrop: String? = null,
+    val plot: String? = null,
+    val rating: String? = null,
+    val releaseDate: String? = null,
+    val genre: String? = null,
+    val cast: String? = null,
+    val duration: String? = null,
+)
+
 data class AppEntry(
     val packageName: String,
     val label: String,

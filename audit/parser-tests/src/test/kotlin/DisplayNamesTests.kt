@@ -39,4 +39,27 @@ class DisplayNamesTests {
         assertFalse(DisplayNames.isEnglishAudio("ru", "Russian"))
         assertFalse(DisplayNames.isEnglishAudio("und", "Track 1"))
     }
+
+    @Test fun `Xtream parseMediaMeta extracts backdrop, rating, date and plot`() {
+        val x = Xtream("http://example.com", "u", "p", false)
+        val json = """
+            {
+              "info": {
+                "backdrop_path": ["https://image.tmdb.org/t/p/w1280/abc.jpg"],
+                "plot": "The Targaryen dynasty is at the absolute apex of its power.",
+                "rating": "8.4",
+                "releasedate": "2022-08-21",
+                "genre": "Drama, Fantasy",
+                "duration": "1h 02m"
+              }
+            }
+        """.trimIndent()
+        val m = x.parseMediaMeta(json)
+        assertEquals("https://image.tmdb.org/t/p/w1280/abc.jpg", m.backdrop)
+        assertEquals("8.4", m.rating)
+        assertEquals("August 2022", m.releaseDate)
+        assertEquals("Drama, Fantasy", m.genre)
+        assertEquals("1h 02m", m.duration)
+        assertTrue(m.plot!!.contains("Targaryen"))
+    }
 }

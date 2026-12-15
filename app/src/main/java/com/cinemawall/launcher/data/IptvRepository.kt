@@ -428,15 +428,61 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
 
     /** Episodes of the last few series opened (Xtream sends them only when asked). */
     private val episodeCache = LruCache<String, List<Episode>>(12)
+    /** Rich metadata (widescreen backdrops, ratings, plots) cached for recently viewed titles. */
+    private val metaCache = LruCache<String, MediaMeta>(60)
+    private val metaHttp = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    private fun fetchMetaString(url: String): String {
+        val req = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+        metaHttp.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("server replied ${resp.code}")
+            return resp.body?.string() ?: ""
+        }
+    }
 
     /** Episodes for a series; Xtream providers send these only when a series is opened. */
     suspend fun episodes(series: Series): List<Episode> = withContext(Dispatchers.IO) {
         if (series.episodes.isNotEmpty() || !series.id.startsWith("xs:")) return@withContext series.episodes
         episodeCache.get(series.id)?.let { return@withContext it }
         val x = xtream()
-        val list = x.parseEpisodes(fetchString(x.api("get_series_info", "&series_id=" + series.id.removePrefix("xs:"))))
+        val raw = fetchMetaString(x.api("get_series_info", "&series_id=" + series.id.removePrefix("xs:")))
+        val list = x.parseEpisodes(raw)
         episodeCache.put(series.id, list)
+        metaCache.put(series.id, x.parseMediaMeta(raw))
         list
+    }
+
+    /** Returns cached metadata immediately if already fetched (zero network delay while scrolling). */
+    fun cachedMeta(id: String): MediaMeta? = metaCache.get(id)
+
+    /** Fetches widescreen backdrop, plot, rating and release date for a film or series. */
+    suspend fun mediaMeta(id: String): MediaMeta = withContext(Dispatchers.IO) {
+        metaCache.get(id)?.let { return@withContext it }
+        if (!prefs.isXtream || !prefs.hasSource) return@withContext MediaMeta()
+        val meta = try {
+            val x = xtream()
+            when {
+                id.startsWith("xm:") -> {
+                    val raw = fetchMetaString(x.api("get_vod_info", "&vod_id=" + id.removePrefix("xm:")))
+                    x.parseMediaMeta(raw)
+                }
+                id.startsWith("xs:") -> {
+                    val raw = fetchMetaString(x.api("get_series_info", "&series_id=" + id.removePrefix("xs:")))
+                    val eps = x.parseEpisodes(raw)
+                    if (eps.isNotEmpty()) episodeCache.put(id, eps)
+                    x.parseMediaMeta(raw)
+                }
+                else -> MediaMeta()
+            }
+        } catch (_: Exception) {
+            MediaMeta()
+        }
+        metaCache.put(id, meta)
+        meta
     }
 
     /** The guide's description of [p] on [channel], read from the library. */

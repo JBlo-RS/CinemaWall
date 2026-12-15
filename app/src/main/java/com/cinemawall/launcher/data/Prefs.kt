@@ -69,6 +69,7 @@ class Prefs(context: Context) {
     private var pinnedSet by boolPref("pinned_set", false)
     private var hiddenRaw by stringPref("hidden", "")
     private var favouritesRaw by stringPref("favourites", "")
+    private var watchlistRaw by stringPref("watchlist", "")
     private var resumeRaw by stringPref("resume", "[]")
     private var lastEpisodeRaw by stringPref("last_episode", "{}")
 
@@ -121,6 +122,19 @@ class Prefs(context: Context) {
         val l = favourites.toMutableList()
         if (!l.remove(channelId)) l.add(channelId)
         favouritesRaw = l.joinToString("\n")
+    }
+
+    // ---------- watchlist (saved films and series) ----------
+
+    val watchlist: List<String>
+        get() = watchlistRaw.split('\n').filter { it.isNotBlank() }
+
+    fun isInWatchlist(id: String): Boolean = watchlist.contains(id)
+
+    fun toggleWatchlist(id: String) {
+        val l = watchlist.toMutableList()
+        if (!l.remove(id)) l.add(0, id)
+        watchlistRaw = l.take(40).joinToString("\n")
     }
 
     // ---------- continue watching (films and episodes) ----------

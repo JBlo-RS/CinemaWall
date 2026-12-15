@@ -269,6 +269,10 @@ class Library(context: Context) {
 
     fun recentMovies(n: Int): List<Vod> = query("SELECT $MOVIE_COLS FROM movies ORDER BY added DESC, rowid LIMIT $n", null, ::readMovie)
 
+    fun recentSeries(n: Int): List<Series> = query("SELECT $SERIES_COLS FROM series ORDER BY added DESC, rowid LIMIT $n", null) {
+        readSeries(it, withEpisodes = false)
+    }
+
     fun searchMovies(q: String, n: Int): List<Vod> =
         query("SELECT $MOVIE_COLS FROM movies WHERE tl LIKE ? ESCAPE '\\' ORDER BY added DESC LIMIT $n", arrayOf(like(q)), ::readMovie)
 

@@ -157,7 +157,7 @@ fun AskAiScreen(nav: Navigator) {
         onSearch = { nav.go(Route.Search) },
         onSettings = { nav.go(Route.Settings) },
     ) {
-        Column(Modifier.fillMaxSize().padding(start = 32.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)) {
+        Column(Modifier.fillMaxSize().padding(start = 74.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)) {
             Text("Ask AI", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(16.dp))
 
@@ -380,7 +380,7 @@ fun AskAiScreen(nav: Navigator) {
                                             )
                                         },
                                     ) {
-                                        nav.go(Route.PlayVod(m.id, m.title, m.year ?: "Film", m.url, m.poster))
+                                        nav.go(Route.MovieDetail(m.id))
                                     }
                                 }
                             }

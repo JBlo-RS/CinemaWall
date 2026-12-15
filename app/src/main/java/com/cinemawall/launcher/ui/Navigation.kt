@@ -18,6 +18,7 @@ import com.cinemawall.launcher.ui.screens.AskAiScreen
 import com.cinemawall.launcher.ui.screens.HomeScreen
 import com.cinemawall.launcher.ui.screens.LiveScreen
 import com.cinemawall.launcher.ui.screens.LivePlayerScreen
+import com.cinemawall.launcher.ui.screens.MovieDetailScreen
 import com.cinemawall.launcher.ui.screens.MoviesScreen
 import com.cinemawall.launcher.ui.screens.SearchScreen
 import com.cinemawall.launcher.ui.screens.SeriesDetailScreen
@@ -34,6 +35,7 @@ sealed interface Route {
     data object Apps : Route
     data object Search : Route
     data object Settings : Route
+    data class MovieDetail(val id: String) : Route
     data class SeriesDetail(val id: String) : Route
     data class PlayLive(val channelId: String) : Route
     data class PlayVod(
@@ -113,6 +115,7 @@ fun CinemaWallRoot(nav: Navigator) {
                     Route.Apps -> AppsScreen(nav)
                     Route.Search -> SearchScreen(nav)
                     Route.Settings -> SettingsScreen(nav)
+                    is Route.MovieDetail -> MovieDetailScreen(nav, r.id)
                     is Route.SeriesDetail -> SeriesDetailScreen(nav, r.id)
                     is Route.PlayLive -> LivePlayerScreen(nav, r.channelId)
                     is Route.PlayVod -> VodPlayerScreen(nav, r)

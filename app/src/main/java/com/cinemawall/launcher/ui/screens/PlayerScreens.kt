@@ -570,7 +570,7 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
                 currentIndex = index,
                 prefs = prefs,
                 nowOf = { c -> iptv.nowOn(c, now)?.title },
-                modifier = Modifier.align(Alignment.CenterEnd),
+                modifier = Modifier.align(Alignment.CenterStart),
             ) { i ->
                 index = i
                 showList = false
@@ -588,46 +588,46 @@ private fun ChannelListOverlay(
     modifier: Modifier = Modifier,
     onPick: (Int) -> Unit,
 ) {
-    val cw = LocalCw.current
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 3).coerceAtLeast(0))
     val first = remember { FocusRequester() }
     AutoFocus(first)
+    // NexTV-style floating translucent frosted glass channel list on the LEFT over live video
     Column(
-        modifier.padding(28.dp).width(390.dp).fillMaxHeight()
-            .clip(RoundedCornerShape(24.dp)).background(Color(0xEB0C0D14))
-            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(24.dp))
-            .padding(16.dp),
+        modifier.padding(start = 24.dp, top = 24.dp, bottom = 24.dp).width(356.dp).fillMaxHeight(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Channels", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(6.dp))
-        LazyColumn(state = state, contentPadding = PaddingValues(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(state = state, contentPadding = PaddingValues(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(list, key = { _, c -> c.id }) { i, c ->
                 val current = i == currentIndex
                 val cleanName = DisplayNames.cleanChannel(c.name)
                 val quality = DisplayNames.qualityTag(c.name)
                 Row(
-                    Modifier.fillMaxWidth().height(60.dp)
+                    Modifier.fillMaxWidth().height(64.dp)
                         .then(if (current) Modifier.focusRequester(first) else Modifier)
-                        .tvFocusable(RoundedCornerShape(14.dp), scale = 1.02f) { onPick(i) }
-                        .background(if (current) cw.surface2 else Color.Transparent)
-                        .padding(horizontal = 10.dp),
+                        .tvFocusable(RoundedCornerShape(12.dp), scale = 1.03f) { onPick(i) }
+                        .background(if (current) Color(0xD9323642) else Color(0xB814161D))
+                        .border(1.dp, if (current) Color(0x55FFFFFF) else Color(0x22FFFFFF), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(cw.surface), contentAlignment = Alignment.Center) {
-                        if (!c.logo.isNullOrBlank()) AsyncImage(c.logo, null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
-                        else Text(cleanName.take(1).uppercase(), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x55000000)), contentAlignment = Alignment.Center) {
+                        if (!c.logo.isNullOrBlank()) AsyncImage(c.logo, cleanName, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
+                        else Text(cleanName.take(2).uppercase(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                cleanName + if (prefs.isFavourite(c.id)) " ★" else "", color = Color.White, fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                cleanName.uppercase() + if (prefs.isFavourite(c.id)) " ★" else "",
+                                color = Color.White, fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
                             if (quality.isNotEmpty()) QualityBadge(quality)
                         }
-                        nowOf(c)?.let { Text(it, color = cw.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        nowOf(c)?.let {
+                            Text(it, color = Color(0xFFBDC2D0), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }

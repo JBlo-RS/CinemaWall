@@ -102,7 +102,7 @@ fun AppsScreen(nav: Navigator) {
         onSettings = { nav.go(Route.Settings) },
     ) {
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(start = 32.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)) {
+            Column(Modifier.fillMaxSize().padding(start = 74.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)) {
                 Text("Apps", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.height(18.dp))
                 LazyVerticalGrid(
@@ -331,8 +331,8 @@ fun SearchScreen(nav: Navigator) {
                                 PosterCard(s.title, s.poster, "Series", width = 112.dp) { nav.go(Route.SeriesDetail(s.id)) }
                             }
                             itemsIndexed(films, key = { _, m -> m.id }) { _, m ->
-                                PosterCard(m.title, m.poster, m.year ?: "Film", width = 112.dp) {
-                                    nav.go(Route.PlayVod(m.id, m.title, m.year ?: "Film", m.url, m.poster))
+                                PosterCard(m.title, m.poster, m.year ?: "Film", width = 120.dp) {
+                                    nav.go(Route.MovieDetail(m.id))
                                 }
                             }
                         }

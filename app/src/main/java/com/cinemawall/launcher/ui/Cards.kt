@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,7 +33,71 @@ import com.cinemawall.launcher.data.Channel
 import com.cinemawall.launcher.data.DisplayNames
 import com.cinemawall.launcher.data.Programme
 
-private val bottomFade = Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xE608090E))
+private val bottomFade = Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xEB000000))
+
+/**
+ * Signature NexTV 16:9 widescreen ranked card ("#1", "#2", "#3"...) with clean
+ * centered caption underneath — matches NexTV's Top Picks row directly.
+ */
+@Composable
+fun RankedBackdropCard(
+    rank: Int,
+    title: String,
+    imageUrl: String?,
+    modifier: Modifier = Modifier,
+    width: Dp = 264.dp,
+    onFocus: () -> Unit = {},
+    onClick: () -> Unit,
+) {
+    val cleanTitle = DisplayNames.cleanTitle(title)
+    Column(
+        modifier.width(width),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(width * 9f / 16f)
+                .tvFocusable(RoundedCornerShape(12.dp), scale = 1.045f, onFocus = onFocus, onClick = onClick)
+                .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
+        ) {
+            Artwork(imageUrl, cleanTitle, Modifier.fillMaxSize())
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.horizontalGradient(
+                        0f to Color(0xC8000000),
+                        0.42f to Color(0x40000000),
+                        1f to Color.Transparent,
+                    )
+                )
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0xA6000000))
+                )
+            )
+            Text(
+                "#$rank",
+                color = Color.White,
+                fontSize = 42.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-1.5).sp,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 8.dp),
+            )
+        }
+        Text(
+            cleanTitle,
+            color = Color(0xFFD0D4DE),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        )
+    }
+}
 
 @Composable
 fun ChannelCard(
@@ -41,7 +106,7 @@ fun ChannelCard(
     now: Long,
     favourite: Boolean,
     modifier: Modifier = Modifier,
-    width: Dp = 220.dp,
+    width: Dp = 228.dp,
     onFocus: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -51,8 +116,8 @@ fun ChannelCard(
     Box(
         modifier
             .width(width).height(width * 9f / 16f)
-            .tvFocusable(RoundedCornerShape(14.dp), onFocus = onFocus, onMenu = onMenu, onClick = onClick)
-            .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(14.dp))
+            .tvFocusable(RoundedCornerShape(12.dp), scale = 1.04f, onFocus = onFocus, onMenu = onMenu, onClick = onClick)
+            .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
     ) {
         Artwork(channel.logo, programme?.title ?: cleanName, Modifier.fillMaxSize(), logo = true)
         Row(
@@ -61,8 +126,8 @@ fun ChannelCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Box(
-                Modifier.weight(1f, fill = false).clip(RoundedCornerShape(7.dp)).background(Color(0xBD08090E))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                Modifier.weight(1f, fill = false).clip(RoundedCornerShape(6.dp)).background(Color(0xC2000000))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
                     cleanName, color = Color.White, fontSize = 12.sp,
@@ -72,18 +137,18 @@ fun ChannelCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (quality.isNotEmpty()) QualityBadge(quality)
                 if (favourite) {
-                    Icon(Icons.Filled.Star, "Favourite", tint = LocalCw.current.accent, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.Star, "Favourite", tint = LocalCw.current.accent, modifier = Modifier.size(15.dp))
                 }
             }
         }
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().background(bottomFade)
-                .padding(start = 12.dp, end = 12.dp, top = 24.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 22.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Text(
                 programme?.title ?: DisplayNames.cleanGroup(channel.group).ifBlank { "Live" },
-                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (programme != null) ProgressLine(programme.progress(now), Modifier.fillMaxWidth())
@@ -98,7 +163,7 @@ fun WideCard(
     art: String?,
     progress: Float?,
     modifier: Modifier = Modifier,
-    width: Dp = 220.dp,
+    width: Dp = 236.dp,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -106,8 +171,8 @@ fun WideCard(
     Column(modifier.width(width), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(
             Modifier.fillMaxWidth().height(width * 9f / 16f)
-                .tvFocusable(RoundedCornerShape(14.dp), onFocus = onFocus, onClick = onClick)
-                .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(14.dp))
+                .tvFocusable(RoundedCornerShape(12.dp), scale = 1.04f, onFocus = onFocus, onClick = onClick)
+                .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
         ) {
             Artwork(art, cleanTitle, Modifier.fillMaxSize())
             if (progress != null) {
@@ -116,7 +181,7 @@ fun WideCard(
                 }
             }
         }
-        Text(cleanTitle, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(cleanTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (!subtitle.isNullOrBlank()) {
             Text(subtitle, color = LocalCw.current.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -129,7 +194,7 @@ fun PosterCard(
     poster: String?,
     badge: String?,
     modifier: Modifier = Modifier,
-    width: Dp = 136.dp,
+    width: Dp = 138.dp,
     showCaption: Boolean = true,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
@@ -139,25 +204,25 @@ fun PosterCard(
     Column(modifier.width(width), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(
             Modifier.fillMaxWidth().height(width * 1.48f)
-                .tvFocusable(RoundedCornerShape(14.dp), onFocus = onFocus, onClick = onClick)
-                .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(14.dp))
+                .tvFocusable(RoundedCornerShape(12.dp), scale = 1.045f, onFocus = onFocus, onClick = onClick)
+                .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(12.dp))
         ) {
             Artwork(poster, cleanTitle, Modifier.fillMaxSize())
             if (poster.isNullOrBlank()) {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xCC08090E))))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xD9000000))))
                 Text(
-                    cleanTitle, color = Color.White, fontSize = 16.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold,
-                    lineHeight = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    cleanTitle, color = Color.White, fontSize = 15.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold,
+                    lineHeight = 18.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.CenterStart).padding(12.dp),
                 )
             }
             if (quality.isNotEmpty()) {
-                Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { QualityBadge(quality) }
+                Box(Modifier.align(Alignment.TopEnd).padding(7.dp)) { QualityBadge(quality) }
             }
             if (!badge.isNullOrBlank()) {
                 Box(
-                    Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xC808090E)).padding(horizontal = 7.dp, vertical = 3.dp)
+                    Modifier.align(Alignment.BottomStart).padding(7.dp).clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xCC000000)).padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
@@ -165,7 +230,7 @@ fun PosterCard(
         }
         if (showCaption) {
             Text(
-                cleanTitle, color = LocalCw.current.text2, fontSize = 13.sp,
+                cleanTitle, color = Color(0xFFD0D4DE), fontSize = 12.sp,
                 fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

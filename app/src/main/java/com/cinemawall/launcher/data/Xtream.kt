@@ -197,6 +197,61 @@ class Xtream(server: String, private val user: String, private val pass: String,
         return out.sortedWith(compareBy({ it.season }, { it.episode }))
     }
 
+    /** Rich backdrop, synopsis, rating and release date from `get_vod_info` or `get_series_info`. */
+    fun parseMediaMeta(json: String): MediaMeta {
+        return try {
+            val root = JSONObject(json)
+            val info = root.optJSONObject("info") ?: return MediaMeta()
+            val backdrop = firstBackdrop(info.opt("backdrop_path"))
+                ?: info.optString("cover_big").ifBlank { null }
+                ?: info.optString("movie_image").ifBlank { null }
+            val plot = info.optString("plot").ifBlank { null }
+                ?: info.optString("description").ifBlank { null }
+            val ratingRaw = info.optString("rating").ifBlank { null }
+                ?: info.optString("rating_5based").ifBlank { null }
+            val rating = ratingRaw?.toDoubleOrNull()?.takeIf { it > 0.0 }?.let {
+                if (it <= 5.0 && info.optString("rating").isBlank()) String.format(Locale.US, "%.1f", it * 2.0)
+                else String.format(Locale.US, "%.1f", it)
+            }
+            val release = info.optString("releasedate").ifBlank { null }
+                ?: info.optString("releaseDate").ifBlank { null }
+                ?: info.optString("release_date").ifBlank { null }
+            val genre = info.optString("genre").ifBlank { null }
+            val cast = info.optString("cast").ifBlank { null }
+            val duration = info.optString("duration").ifBlank { null }
+                ?: info.optString("episode_run_time").ifBlank { null }?.let { if (it.all(Char::isDigit)) "${it}m" else it }
+            MediaMeta(
+                backdrop = backdrop,
+                plot = plot,
+                rating = rating,
+                releaseDate = formatReleaseDate(release),
+                genre = genre,
+                cast = cast,
+                duration = duration,
+            )
+        } catch (_: Exception) {
+            MediaMeta()
+        }
+    }
+
+    private fun firstBackdrop(v: Any?): String? = when (v) {
+        is JSONArray -> (0 until v.length()).asSequence().map { v.optString(it).trim() }.firstOrNull { it.startsWith("http") }
+        is String -> v.trim().takeIf { it.startsWith("http") }
+        else -> null
+    }
+
+    private fun formatReleaseDate(raw: String?): String? {
+        val s = raw?.trim().orEmpty()
+        if (s.isEmpty()) return null
+        val m = Regex("""^(\d{4})-(\d{2})(?:-\d{2})?$""").find(s) ?: return s
+        val months = arrayOf(
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December",
+        )
+        val monthIdx = (m.groupValues[2].toIntOrNull() ?: 0) - 1
+        return if (monthIdx in months.indices) "${months[monthIdx]} ${m.groupValues[1]}" else m.groupValues[1]
+    }
+
     companion object {
         private val vodPath = Regex("""/(movie|series)/[^/]+/[^/]+/([^/?#]+)$""")
 
