@@ -13,7 +13,7 @@ An upgraded Phone Remote and AI Concierge server for **Cinema Wall**, powered by
 2. In Vercel, import your `JBlo-RS/CinemaWall` repo (or deploy this `vercel-remote` folder directly) and set the **Root Directory** to `vercel-remote`.
 3. In Vercel **Project Settings › Environment Variables**, add:
    - `GEMINI_API_KEY` = your Google Gemini API key
-   - *(Optional)* `GEMINI_MODEL` = `gemini-2.5-flash` (this is the default)
+   - *(Optional)* `GEMINI_MODEL` = `gemini-3.5-flash-lite` (this is the default)
 
 ## Test locally
 Create a file called `.env.local` in this folder containing:

@@ -11,7 +11,7 @@ import org.json.JSONObject
  */
 object AiLogic {
 
-    const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+    const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
     data class MoviePick(val title: String, val year: String = "", val reason: String = "")
     data class SeriesPick(val title: String, val reason: String = "")

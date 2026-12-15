@@ -3,7 +3,7 @@
  * Zero external dependencies so deployments stay fast and rock-solid.
  */
 
-export const DEFAULT_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
 const FOREIGN_TAG_RE = /\b(FR|DE|ES|IT|PT|NL|PL|TR|AR|RU|IN|HI|RO|GR|AL|BG|CZ|HU|SE|NO|DK|FI|BR|MX|LATAM|FRENCH|GERMAN|SPANISH|ITALIAN|ARABIC|TURKISH|HINDI|PORTUGUESE|RUSSIAN|POLISH|DUTCH|SWEDISH)\b/i;
 const CAM_TAG_RE = /\b(CAM|HDCAM|TS|HDTS|TELESYNC|TC|WORKPRINT|SCREENER)\b/i;
