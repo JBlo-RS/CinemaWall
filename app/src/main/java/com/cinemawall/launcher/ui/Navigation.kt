@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.cinemawall.launcher.CinemaWallApp
 import com.cinemawall.launcher.ui.screens.AppsScreen
+import com.cinemawall.launcher.ui.screens.AskAiScreen
 import com.cinemawall.launcher.ui.screens.HomeScreen
 import com.cinemawall.launcher.ui.screens.LiveScreen
 import com.cinemawall.launcher.ui.screens.LivePlayerScreen
@@ -29,6 +30,7 @@ sealed interface Route {
     data object Live : Route
     data object Movies : Route
     data object SeriesList : Route
+    data object Ask : Route
     data object Apps : Route
     data object Search : Route
     data object Settings : Route
@@ -59,6 +61,7 @@ class Navigator {
             Tab.Live -> stack.add(Route.Live)
             Tab.Movies -> stack.add(Route.Movies)
             Tab.Series -> stack.add(Route.SeriesList)
+            Tab.Ask -> stack.add(Route.Ask)
             Tab.Apps -> stack.add(Route.Apps)
         }
     }
@@ -106,6 +109,7 @@ fun CinemaWallRoot(nav: Navigator) {
                     Route.Live -> LiveScreen(nav)
                     Route.Movies -> MoviesScreen(nav)
                     Route.SeriesList -> SeriesScreen(nav)
+                    Route.Ask -> AskAiScreen(nav)
                     Route.Apps -> AppsScreen(nav)
                     Route.Search -> SearchScreen(nav)
                     Route.Settings -> SettingsScreen(nav)

@@ -249,6 +249,128 @@ class RemoteControl(
                     reply(rq, "episodes", items, next, extra)
                 }
             }
+            "aisearch" -> handleAiSearch(rq, o)
+        }
+    }
+
+    /**
+     * Single-hop AI search for the upgraded Vercel Phone Remote: checks a batch
+     * of AI-recommended film/series titles and live TV keywords against the TV's
+     * library & guide on an IO thread, fitting the answer inside ntfy.sh's 4 KB cap.
+     */
+    private fun handleAiSearch(rq: String, o: JSONObject) {
+        scope.launch(Dispatchers.IO) {
+            val s = iptv.state.value
+            val now = System.currentTimeMillis()
+            val favs = prefs.favourites.toSet()
+            val allowForeign = o.optBoolean("foreign", false)
+            val browseLive = o.optBoolean("browseLive", false)
+
+            val moviesOut = JSONArray()
+            val seriesOut = JSONArray()
+            val liveOut = JSONArray()
+            var budget = MAX_REPLY - 160
+
+            fun tryAdd(arr: JSONArray, item: JSONObject): Boolean {
+                val sz = item.toString().toByteArray().size + 1
+                if (sz > budget) return false
+                arr.put(item)
+                budget -= sz
+                return true
+            }
+
+            // 1. Live TV (either keyword matches or snapshot for AI browse ranking)
+            val liveKeys = ArrayList<String>()
+            o.optJSONArray("live")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val k = a.optString(i).trim()
+                    if (k.isNotEmpty()) liveKeys.add(k)
+                }
+            }
+            if ((browseLive || liveKeys.isNotEmpty()) && s.channels.isNotEmpty()) {
+                val nowById = HashMap<String, Programme?>(s.channels.size)
+                val nextById = HashMap<String, Programme?>(s.channels.size)
+                for (c in s.channels) {
+                    nowById[c.id] = s.nowOn(c, now)
+                    nextById[c.id] = s.nextAfter(c, now)
+                }
+                val picks = if (browseLive) {
+                    AiLogic.selectLiveSnapshot(s.channels, nowById, favs, maxItems = 24)
+                } else {
+                    AiLogic.matchLiveChannels(s.channels, nowById, nextById, liveKeys, favs, limit = 8)
+                }
+                for (c in picks) {
+                    val p = nowById[c.id]
+                    val n = nextById[c.id]
+                    val item = JSONObject()
+                        .put("id", c.id)
+                        .put("n", c.number)
+                        .put("name", c.name)
+                        .put("group", c.group)
+                        .put("now", p?.title.orEmpty())
+                        .put("t", if (p != null) "${clock(p.start)}–${clock(p.stop)}" else "")
+                        .put("pc", if (p != null) (p.progress(now) * 100).toInt() else -1)
+                        .put("next", if (n != null) "${clock(n.start)} ${n.title}" else "")
+                    if (!tryAdd(liveOut, item)) break
+                }
+            }
+
+            // 2. Films matched from SQLite
+            val movieTitles = o.optJSONArray("movies")
+            val movieYears = o.optJSONArray("years")
+            if (movieTitles != null && movieTitles.length() > 0) {
+                val seen = HashSet<String>()
+                for (i in 0 until minOf(movieTitles.length(), 18)) {
+                    val title = movieTitles.optString(i).trim()
+                    if (title.isEmpty()) continue
+                    val year = movieYears?.optString(i)?.trim().orEmpty()
+                    val best = AiLogic.pickBestMovie(iptv.library.searchMovies(title, 20), title, year, allowForeign)
+                    if (best != null && seen.add(best.id)) {
+                        val sub = listOfNotNull(best.year, best.group.ifBlank { null }).joinToString(" · ")
+                        val item = JSONObject()
+                            .put("id", best.id)
+                            .put("title", best.title)
+                            .put("sub", sub)
+                            .put("pi", i)
+                        if (!best.poster.isNullOrBlank() && best.poster.length < 180) item.put("poster", best.poster)
+                        if (!tryAdd(moviesOut, item)) {
+                            item.remove("poster")
+                            if (!tryAdd(moviesOut, item)) break
+                        }
+                    }
+                }
+            }
+
+            // 3. Series matched from SQLite
+            val seriesTitles = o.optJSONArray("series")
+            if (seriesTitles != null && seriesTitles.length() > 0) {
+                val seen = HashSet<String>()
+                for (i in 0 until minOf(seriesTitles.length(), 14)) {
+                    val title = seriesTitles.optString(i).trim()
+                    if (title.isEmpty()) continue
+                    val best = AiLogic.pickBestSeries(iptv.library.searchSeries(title, 15), title, allowForeign)
+                    if (best != null && seen.add(best.id)) {
+                        val item = JSONObject()
+                            .put("id", best.id)
+                            .put("title", best.title)
+                            .put("sub", best.group)
+                            .put("pi", i)
+                        if (!best.poster.isNullOrBlank() && best.poster.length < 180) item.put("poster", best.poster)
+                        if (!tryAdd(seriesOut, item)) {
+                            item.remove("poster")
+                            if (!tryAdd(seriesOut, item)) break
+                        }
+                    }
+                }
+            }
+
+            val out = JSONObject()
+                .put("rq", rq)
+                .put("type", "aisearch")
+                .put("live", liveOut)
+                .put("movies", moviesOut)
+                .put("series", seriesOut)
+            post("$topic-reply", out.toString())
         }
     }
 
@@ -372,6 +494,7 @@ class RemoteControl(
             .put("prog", if (playerActive) lastProg else "")
             .put("state", if (playerActive) lastState else "On the Cinema Wall home screen or another app")
             .put("favs", favs)
+            .put("ai", true)
             .put("at", System.currentTimeMillis())
             .toString()
         post("$topic-status", body)

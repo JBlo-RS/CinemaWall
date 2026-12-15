@@ -36,4 +36,5 @@ object CrashGuard {
     fun redact(text: String): String =
         text.replace(Regex("""(?i)\b(password|pass|username|user|token|key)=[^&\s"']+"""), "$1=…")
             .replace(Regex("""(?i)/(live|movie|series|timeshift)/[^/\s]+/[^/\s]+/"""), "/$1/…/…/")
+            .replace(Regex("""AIza[0-9A-Za-z_-]{20,}"""), "AIza…")
 }

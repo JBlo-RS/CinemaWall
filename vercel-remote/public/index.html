@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#140d1c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Cinema Wall">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/styles.css">
+  <title>Cinema Wall · AI Remote</title>
+</head>
+<body>
+<main>
+  <div class="topbar">
+    <h1>Cinema Wall</h1>
+    <span class="badge-pill" id="ai-badge">AI Concierge</span>
+  </div>
+
+  <!-- Pairing -->
+  <section id="pair" class="card hidden">
+    <p>On your TV, open <b>Settings › Phone remote</b>, switch it on, and type the 16-character code shown there.</p>
+    <label for="code">Code from your TV</label>
+    <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
+    <div class="grid"><button class="primary wide" id="savecode">Connect to TV</button></div>
+  </section>
+
+  <div id="app" class="hidden">
+    <!-- Live TV status banner -->
+    <div class="card" id="statuscard" style="margin-top:0">
+      <div class="status-row">
+        <div>
+          <div class="eyebrow">On the TV</div>
+          <div class="now" id="now">Checking…</div>
+        </div>
+        <span class="status-pill" id="tv-mode">Connecting</span>
+      </div>
+      <div class="muted" id="prog"></div>
+      <div class="muted state" id="state"></div>
+      <div class="muted" id="age"></div>
+    </div>
+
+    <!-- AI Concierge tab -->
+    <section id="tab-ai">
+      <div class="card card-ai">
+        <div class="eyebrow">Ask your TV anything</div>
+        <div class="row">
+          <input id="ai-q" placeholder="e.g. Gritty 90s heist film, or Liverpool match in HD" enterkeyhint="search">
+          <button class="icon-btn hidden" id="ai-mic" title="Speak your request" aria-label="Voice input">🎙️</button>
+          <button class="small primary" id="ai-go">Ask</button>
+        </div>
+        <div class="chips" id="ai-chips">
+          <button class="chip" data-prompt="What football or live sport is on right now in HD?">⚽ Sport on now</button>
+          <button class="chip" data-prompt="What is good on live TV right now?">📺 Best on live TV</button>
+          <button class="chip" data-prompt="Recommend a gritty 90s crime or heist thriller film">🎬 90s thriller</button>
+          <button class="chip" data-prompt="Easy-going comedy film for tonight">😂 Easy comedy</button>
+          <button class="chip" data-prompt="Binge-worthy drama or thriller series">🔥 Binge series</button>
+          <button class="chip" data-prompt="Great film under 100 minutes">⏱️ Under 100 mins</button>
+        </div>
+      </div>
+
+      <div id="ai-status" class="ai-thinking hidden">
+        <div class="spinner"></div>
+        <div id="ai-status-text">Thinking…</div>
+      </div>
+
+      <div id="ai-error" class="notice hidden"></div>
+      <div id="ai-summary" class="ai-summary hidden"></div>
+
+      <div id="ai-followup" class="chips hidden">
+        <button class="chip" data-followup="Only show 4K or best quality matches">✨ Prefer 4K</button>
+        <button class="chip" data-followup="Give me something lighter and funnier instead">😄 Lighter vibe</button>
+        <button class="chip" data-followup="Give me 6 completely different suggestions">🎲 Different picks</button>
+        <button class="chip" id="ai-reset">↺ New search</button>
+      </div>
+
+      <div id="ai-results"></div>
+    </section>
+
+    <!-- Remote tab -->
+    <section id="tab-remote" class="hidden">
+      <div class="grid">
+        <button id="prev">▲ Previous</button>
+        <button id="next">Next ▼</button>
+        <button class="primary wide" id="reload">⟳ Reload picture</button>
+      </div>
+      <div class="card">
+        <label for="q" style="margin-top:0">Go to a channel</label>
+        <div class="row">
+          <input id="q" placeholder="Name or number" enterkeyhint="go">
+          <button class="small primary" id="go">Go</button>
+        </div>
+        <div id="favwrap" class="hidden">
+          <label>Favourites</label>
+          <div class="favs" id="favs"></div>
+        </div>
+      </div>
+      <div class="grid">
+        <button id="home">⌂ Home screen</button>
+        <button id="refresh">Update status</button>
+      </div>
+      <p class="muted" style="margin-top:16px">
+        Commands reach your TV through the free ntfy.sh relay.
+        <a href="#" id="forget">Use a different TV code</a>
+      </p>
+    </section>
+
+    <!-- TV guide tab -->
+    <section id="tab-guide" class="hidden">
+      <div class="card">
+        <label for="group" style="margin-top:0">Channel group</label>
+        <select id="group"></select>
+        <div class="row">
+          <input id="gq" placeholder="Filter channels shown below…">
+        </div>
+      </div>
+      <div class="list" id="guidelist"></div>
+      <div class="grid"><button class="wide hidden" id="guidemore">Show more</button></div>
+    </section>
+
+    <!-- Films tab -->
+    <section id="tab-films" class="hidden">
+      <div class="card">
+        <div class="row" style="margin-top:0">
+          <input id="fq" placeholder="Search films" enterkeyhint="search">
+          <button class="small primary" id="fgo">Search</button>
+        </div>
+        <label for="fcat">Category</label>
+        <select id="fcat"><option value="">All categories</option></select>
+      </div>
+      <div class="list" id="filmlist"></div>
+      <div class="grid"><button class="wide hidden" id="filmmore">Show more</button></div>
+    </section>
+
+    <!-- Series tab -->
+    <section id="tab-series" class="hidden">
+      <div id="serieslistview">
+        <div class="card">
+          <div class="row" style="margin-top:0">
+            <input id="sq" placeholder="Search series" enterkeyhint="search">
+            <button class="small primary" id="sgo">Search</button>
+          </div>
+          <label for="scat">Category</label>
+          <select id="scat"><option value="">All categories</option></select>
+        </div>
+        <div class="list" id="serieslist"></div>
+        <div class="grid"><button class="wide hidden" id="seriesmore">Show more</button></div>
+      </div>
+      <div id="episodeview" class="hidden">
+        <div class="card">
+          <button class="link" id="epback">‹ All series</button>
+          <h2 id="eptitle"></h2>
+          <label for="season">Season</label>
+          <select id="season"></select>
+        </div>
+        <div class="list" id="eplist"></div>
+        <div class="grid"><button class="wide hidden" id="epmore">Show more</button></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<nav class="tabs hidden" id="tabs">
+  <button data-tab="ai" class="on"><span class="ic">✨</span>Ask AI</button>
+  <button data-tab="remote"><span class="ic">◉</span>Remote</button>
+  <button data-tab="guide"><span class="ic">▤</span>Guide</button>
+  <button data-tab="films"><span class="ic">▶</span>Films</button>
+  <button data-tab="series"><span class="ic">❏</span>Series</button>
+</nav>
+<div class="toast" id="toast"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

@@ -21,7 +21,11 @@ import java.security.SecureRandom
  * 6-digit code shown on the TV, and the page never sends back saved logins or
  * playlist links (they often contain your password).
  */
-class PhoneSetupServer(private val prefs: Prefs, private val onSaved: () -> Unit) {
+class PhoneSetupServer(
+    private val prefs: Prefs,
+    private val aiOnly: Boolean = false,
+    private val onSaved: () -> Unit,
+) {
 
     private val main = Handler(Looper.getMainLooper())
     private val random = SecureRandom()
@@ -147,18 +151,32 @@ class PhoneSetupServer(private val prefs: Prefs, private val onSaved: () -> Unit
             is SetupForm.Check.Ok -> {
                 val f = c.form
                 main.post {
-                    prefs.sourceType = if (f.xtream) "xtream" else "m3u"
-                    if (f.xtream) {
-                        f.server?.let { prefs.xtServer = it }
-                        f.user?.let { prefs.xtUser = it }
-                        f.pass?.let { prefs.xtPass = it }
-                    } else {
-                        f.m3u?.let { prefs.m3uUrl = it }
+                    if (!aiOnly) {
+                        prefs.sourceType = if (f.xtream) "xtream" else "m3u"
+                        if (f.xtream) {
+                            f.server?.let { prefs.xtServer = it }
+                            f.user?.let { prefs.xtUser = it }
+                            f.pass?.let { prefs.xtPass = it }
+                        } else {
+                            f.m3u?.let { prefs.m3uUrl = it }
+                        }
+                        if (f.clearEpg) prefs.epgUrl = "" else f.epg?.let { prefs.epgUrl = it }
                     }
-                    if (f.clearEpg) prefs.epgUrl = "" else f.epg?.let { prefs.epgUrl = it }
+                    if (f.clearAi) {
+                        prefs.aiServerUrl = ""
+                        prefs.aiApiKey = ""
+                    } else {
+                        f.aiUrl?.let { prefs.aiServerUrl = AiLogic.normalizeServerUrl(it) }
+                        f.aiKey?.let { prefs.aiApiKey = it }
+                    }
                     onSaved()
                 }
-                respond(socket, 200, "OK", page("Saved. Your TV is loading the channels now — check the TV for the result.", true))
+                val msg = if (aiOnly) {
+                    "Saved. Your TV is ready for Ask AI — tap Test connection on the TV to verify."
+                } else {
+                    "Saved. Your TV is loading the channels now — check the TV for the result."
+                }
+                respond(socket, 200, "OK", page(msg, true))
             }
         }
     }
@@ -179,7 +197,7 @@ class PhoneSetupServer(private val prefs: Prefs, private val onSaved: () -> Unit
 
     private fun saved(has: Boolean, otherwise: String) = if (has) "Saved — leave blank to keep it" else otherwise
 
-    private fun page(message: String?, ok: Boolean) = """
+    private fun page(message: String?, ok: Boolean) = if (aiOnly) aiPage(message, ok) else """
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
@@ -229,6 +247,39 @@ function sync(){var x=document.querySelector('input[name=src]:checked').value===
 document.getElementById('xt').style.display=x?'':'none';document.getElementById('m3').style.display=x?'none':'';}
 document.querySelectorAll('input[name=src]').forEach(function(r){r.addEventListener('change',sync)});sync();
 </script>
+</main></body></html>
+""".trimIndent()
+
+    private fun aiPage(message: String?, ok: Boolean) = """
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Cinema Wall AI setup</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#140d1c;color:#fff}
+main{max-width:560px;margin:0 auto;padding:28px 20px}
+h1{font-size:26px;margin:0 0 6px}p{color:#d8cfe0;line-height:1.5}
+label{display:block;font-weight:600;margin:22px 0 8px}
+input{width:100%;box-sizing:border-box;padding:14px;border-radius:12px;border:1px solid #4a3b5a;background:#1d1427;color:#fff;font-size:16px}
+button{margin-top:26px;width:100%;padding:16px;border:0;border-radius:999px;background:#ffb37a;color:#140d1c;font-size:17px;font-weight:700}
+.ok{background:#1f3b2a;color:#b9f2c9;padding:12px 14px;border-radius:12px}
+.bad{background:#3b1f24;color:#ffb3b3;padding:12px 14px;border-radius:12px}
+.opt{display:flex;gap:10px;align-items:center;font-weight:400;margin:14px 0}.opt input{width:auto}
+</style></head><body><main>
+<h1>Cinema Wall AI setup</h1>
+<p>Paste your Vercel AI Remote address (recommended) or a direct Google Gemini API key. Saved directly on your TV over home Wi-Fi.</p>
+${if (message != null) "<p class='" + (if (ok) "ok" else "bad") + "'>" + esc(message) + "</p>" else ""}
+<form method="post" action="/" autocomplete="off">
+<input type="hidden" name="ai_only" value="1">
+<label for="pin">Code shown on the TV</label>
+<input id="pin" name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" required placeholder="6 digits">
+<label for="ai_url">Vercel AI Remote address (recommended)</label>
+<input id="ai_url" name="ai_url" type="url" inputmode="url" autocapitalize="off" placeholder="${esc(saved(prefs.aiServerUrl.isNotBlank(), "https://your-remote.vercel.app"))}">
+<label for="ai_key">Or direct Google Gemini API key (optional)</label>
+<input id="ai_key" name="ai_key" type="password" placeholder="${esc(saved(prefs.aiApiKey.isNotEmpty(), "AIza…"))}">
+${if (prefs.aiServerUrl.isNotBlank() || prefs.aiApiKey.isNotBlank()) "<label class=\"opt\"><input type=\"checkbox\" name=\"clear_ai\" value=\"1\"> Clear saved AI settings</label>" else ""}
+<button type="submit">Send to TV</button>
+</form>
 </main></body></html>
 """.trimIndent()
 

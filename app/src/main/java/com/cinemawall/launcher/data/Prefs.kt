@@ -34,6 +34,10 @@ class Prefs(context: Context) {
     /** Phone remote through the ntfy.sh relay (off until switched on). */
     var remoteEnabled by boolPref("remote_enabled", false)
     var remoteTopic by stringPref("remote_topic", "")
+    /** Optional Vercel AI Remote server URL (keeps the Gemini API key off the TV). */
+    var aiServerUrl by stringPref("ai_server_url", "")
+    /** Optional direct Google Gemini API key if not using the Vercel server. */
+    var aiApiKey by stringPref("ai_api_key", "")
     var lastRefresh by longPref("last_refresh", 0L)
 
     /** Only show live channels whose group or name contains one of these words (e.g. "UK"). */

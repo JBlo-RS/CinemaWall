@@ -1,0 +1,8 @@
+{
+  "name": "Cinema Wall AI Remote",
+  "short_name": "Cinema Wall",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#140d1c",
+  "theme_color": "#140d1c"
+}

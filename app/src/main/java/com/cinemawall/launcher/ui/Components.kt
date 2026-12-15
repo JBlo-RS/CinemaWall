@@ -373,7 +373,7 @@ fun clock(ms: Long): String = clockFormat.format(Date(ms))
 // Top bar shared by the main screens
 // ---------------------------------------------------------------------------
 
-enum class Tab(val label: String) { Home("Home"), Live("Live TV"), Movies("Movies"), Series("Series"), Apps("Apps") }
+enum class Tab(val label: String) { Home("Home"), Live("Live TV"), Movies("Movies"), Series("Series"), Ask("Ask AI"), Apps("Apps") }
 
 @Composable
 fun TopBar(

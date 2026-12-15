@@ -5,6 +5,7 @@ import android.os.Build
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
+import com.cinemawall.launcher.data.AiConcierge
 import com.cinemawall.launcher.data.AppRepository
 import com.cinemawall.launcher.data.IptvRepository
 import com.cinemawall.launcher.data.Prefs
@@ -36,6 +37,8 @@ class CinemaWallApp : Application(), ImageLoaderFactory {
         private set
     lateinit var remote: RemoteControl
         private set
+    lateinit var ai: AiConcierge
+        private set
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -60,6 +63,7 @@ class CinemaWallApp : Application(), ImageLoaderFactory {
         iptv = IptvRepository(this, prefs, scope)
         apps = AppRepository(this, scope)
         remote = RemoteControl(this, prefs, iptv, scope)
+        ai = AiConcierge(prefs, iptv)
         iptv.start()
         apps.reload()
         remote.start()

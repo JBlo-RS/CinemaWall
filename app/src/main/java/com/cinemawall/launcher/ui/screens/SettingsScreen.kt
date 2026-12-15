@@ -34,6 +34,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemawall.launcher.BuildConfig
 import com.cinemawall.launcher.CinemaWallApp
+import com.cinemawall.launcher.data.AiLogic
 import com.cinemawall.launcher.data.ChannelFilter
 import com.cinemawall.launcher.data.PhoneSetupServer
 import com.cinemawall.launcher.data.RemoteControl
@@ -70,9 +72,10 @@ import com.cinemawall.launcher.ui.clock
 import com.cinemawall.launcher.ui.rememberNow
 import com.cinemawall.launcher.ui.tvFocusable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class Section(val label: String) {
-    Live("Live TV & guide"), Groups("Channel groups"), Home("Home screen"), HomeButton("Home button"), Remote("Phone remote"), Apps("Apps"), About("About")
+    Live("Live TV & guide"), Groups("Channel groups"), Home("Home screen"), HomeButton("Home button"), Remote("Phone remote"), Ai("AI Concierge"), Apps("Apps"), About("About")
 }
 
 @Composable
@@ -129,6 +132,7 @@ fun SettingsScreen(nav: Navigator) {
                     Section.Home -> HomeSettings()
                     Section.HomeButton -> HomeButtonSettings()
                     Section.Remote -> RemoteSettings()
+                    Section.Ai -> AiSettings()
                     Section.Apps -> AppsSettings()
                     Section.About -> AboutSettings()
                 }
@@ -578,6 +582,104 @@ private fun RemoteSettings() {
             Pill("Make a new code") { app.remote.newCode() }
         }
         Text("A new code stops any phone using the old one.", color = cw.muted, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun AiSettings() {
+    val app = CinemaWallApp.instance
+    val prefs = app.prefs
+    val cw = LocalCw.current
+    val scope = rememberCoroutineScope()
+    var testing by remember { mutableStateOf(false) }
+    var testMessage by remember { mutableStateOf<String?>(null) }
+    var testOk by remember { mutableStateOf(false) }
+
+    val server = remember { PhoneSetupServer(prefs, aiOnly = true) { testMessage = null } }
+    DisposableEffect(Unit) {
+        server.start()
+        onDispose { server.stop() }
+    }
+
+    Heading(
+        "AI Concierge",
+        "Powers the Ask AI tab on your TV. Point it at your Vercel AI Remote (recommended — one Gemini key for phone and TV) or enter a Gemini API key directly.",
+    )
+
+    Card {
+        Text("Easiest: paste it from your phone", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        val problem = server.problem.value
+        val address = server.address
+        val hasNetwork = remember { PhoneSetupServer.localIp() != null }
+        Text(
+            when {
+                problem != null -> problem
+                address != null -> "On a phone on the same Wi-Fi, open  $address  to paste your Vercel AI Remote URL or Gemini key."
+                !hasNetwork -> "Connect the stick to Wi-Fi to paste from your phone."
+                else -> "Starting the phone page…"
+            },
+            color = if (problem != null) Color(0xFFFF8A8A) else cw.text2, fontSize = 15.sp,
+        )
+        if (address != null && problem == null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Code to enter on the phone:", color = cw.text2, fontSize = 15.sp)
+                Text(server.pin.value, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+
+    EditableField(
+        "Vercel AI Remote address (recommended)",
+        prefs.aiServerUrl,
+        "e.g. https://cinemawall-remote.vercel.app",
+    ) {
+        prefs.aiServerUrl = AiLogic.normalizeServerUrl(it)
+        testMessage = null
+    }
+
+    EditableField(
+        "Or direct Google Gemini API key (optional)",
+        prefs.aiApiKey,
+        "Leave blank if using your Vercel AI Remote above",
+        secret = true,
+    ) {
+        prefs.aiApiKey = it
+        testMessage = null
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Pill(if (testing) "Testing…" else "Test connection", primary = true) {
+            if (!testing) {
+                testing = true
+                testMessage = null
+                scope.launch {
+                    val res = app.ai.testConnection()
+                    testing = false
+                    res.onSuccess { msg ->
+                        testOk = true
+                        testMessage = "✓  $msg"
+                    }.onFailure { err ->
+                        testOk = false
+                        testMessage = err.message ?: "Connection failed."
+                    }
+                }
+            }
+        }
+        if (prefs.aiServerUrl.isNotBlank() || prefs.aiApiKey.isNotBlank()) {
+            Pill("Clear AI settings") {
+                prefs.aiServerUrl = ""
+                prefs.aiApiKey = ""
+                testMessage = null
+            }
+        }
+    }
+
+    testMessage?.let { msg ->
+        Text(
+            msg,
+            color = if (testOk) Color(0xFFB9F2C9) else Color(0xFFFF8A8A),
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 

@@ -17,6 +17,10 @@ data class SetupForm(
     /** Tick box: forget the saved guide address. */
     val clearEpg: Boolean,
     val pin: String,
+    /** Optional AI Concierge settings submitted from the same phone page. */
+    val aiUrl: String? = null,
+    val aiKey: String? = null,
+    val clearAi: Boolean = false,
 ) {
     sealed interface Check {
         data class Ok(val form: SetupForm) : Check
@@ -48,6 +52,30 @@ data class SetupForm(
             val pin = fields["pin"].orEmpty().filter { it.isDigit() }
             if (pin != expectedPin) return Check.Bad("That code doesn't match the one on the TV screen.")
             fun opt(k: String) = fields[k]?.trim()?.ifEmpty { null }
+            val aiOnly = fields["ai_only"] == "1"
+            val aiUrl = opt("ai_url")
+            val aiKey = opt("ai_key")
+            val clearAi = fields["clear_ai"] != null
+            if (aiUrl != null && !looksLikeWebAddress(aiUrl)) {
+                return Check.Bad("The AI Remote address should start with http:// or https://")
+            }
+            if (aiOnly) {
+                return Check.Ok(
+                    SetupForm(
+                        xtream = hasSavedXtream,
+                        server = null,
+                        user = null,
+                        pass = null,
+                        m3u = null,
+                        epg = null,
+                        clearEpg = false,
+                        pin = pin,
+                        aiUrl = aiUrl,
+                        aiKey = aiKey,
+                        clearAi = clearAi,
+                    )
+                )
+            }
             val xtream = fields["src"] == "xtream"
             val form = SetupForm(
                 xtream = xtream,
@@ -58,6 +86,9 @@ data class SetupForm(
                 epg = opt("epg"),
                 clearEpg = fields["clear_epg"] != null,
                 pin = pin,
+                aiUrl = aiUrl,
+                aiKey = aiKey,
+                clearAi = clearAi,
             )
             if (xtream) {
                 if (form.server == null && !hasSavedXtream) return Check.Bad("Enter the server address.")
