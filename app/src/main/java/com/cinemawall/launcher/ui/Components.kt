@@ -569,15 +569,23 @@ fun EmptyNote(title: String, body: String, modifier: Modifier = Modifier) {
 // Row focus memory
 // ---------------------------------------------------------------------------
 
-class RowFocus {
-    var last = 0
+class RowFocus(initial: Int = 0) {
+    var last = initial
     private val reqs = HashMap<Int, FocusRequester>()
     fun requester(index: Int): FocusRequester = reqs.getOrPut(index) { FocusRequester() }
-    fun entry(): FocusRequester = reqs[last] ?: reqs.values.firstOrNull() ?: FocusRequester.Default
+
+    /**
+     * Where focus lands when it moves into the row: the tile last used. If that
+     * tile isn't drawn yet, the drawn tile nearest to it (not an arbitrary one,
+     * which sent Back to the first or last tile).
+     */
+    fun entry(): FocusRequester =
+        reqs[last] ?: reqs.keys.minByOrNull { kotlin.math.abs(it - last) }?.let { reqs[it] } ?: FocusRequester.Default
 }
 
+/** [initial] is the tile focus should come back to (e.g. the one opened before Back). */
 @Composable
-fun rememberRowFocus(): RowFocus = remember { RowFocus() }
+fun rememberRowFocus(initial: Int = 0): RowFocus = remember { RowFocus(initial) }
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun Modifier.rowFocusGroup(rf: RowFocus): Modifier =

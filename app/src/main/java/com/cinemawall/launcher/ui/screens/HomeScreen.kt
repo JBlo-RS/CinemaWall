@@ -159,8 +159,8 @@ fun HomeScreen(nav: Navigator) {
     val seriesListState = rememberLazyListState(
         initialFirstVisibleItemIndex = if (restoreRow == 1) restoreSeriesIdx else 0,
     )
-    val topMoviesRF = rememberRowFocus()
-    val topSeriesRF = rememberRowFocus()
+    val topMoviesRF = rememberRowFocus(if (restoreRow == 0) restoreMovieIdx else 0)
+    val topSeriesRF = rememberRowFocus(if (restoreRow == 1) restoreSeriesIdx else 0)
     val firstFocus = remember { FocusRequester() }
     AutoFocus(firstFocus, Triple(topMovies.isNotEmpty(), topSeries.isNotEmpty(), resumeAll.isNotEmpty()))
 

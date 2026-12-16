@@ -344,6 +344,33 @@ fun LivePreview(url: String?, modifier: Modifier = Modifier, enabled: Boolean = 
 }
 
 /**
+ * Player for trailers. Unlike the shared [buildPlayer] trailer setting (a 6 MB
+ * buffer meant for small previews), it keeps a normal trailer-sized buffer,
+ * and it waits at most half a second when the picture is taken away or the
+ * player is closed, so leaving a page never freezes the app.
+ */
+@OptIn(UnstableApi::class)
+fun buildTrailerPlayer(context: Context): ExoPlayer {
+    val isOld = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+    val loadControl = DefaultLoadControl.Builder()
+        .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+        .setBufferDurationsMs(8_000, 20_000, 2_500, 5_000)
+        .setTargetBufferBytes(if (isOld) 16 * 1024 * 1024 else 32 * 1024 * 1024)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .setBackBuffer(0, false)
+        .build()
+    return ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+        .setLoadControl(loadControl)
+        .setDetachSurfaceTimeoutMs(500)
+        .setReleaseTimeoutMs(500)
+        .setAudioAttributes(
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+            false,
+        )
+        .build()
+}
+
+/**
  * Full-bleed Nuvio-style background trailer player with a tiny 6 MB buffer cap.
  * Smoothly notifies [onReady] on first rendered frame and releases immediately on exit.
  */
@@ -359,7 +386,7 @@ fun TrailerBackgroundPlayer(
 ) {
     val context = LocalContext.current
     val player = remember(stream.videoUrl) {
-        buildPlayer(context, audioFocus = false).apply {
+        buildTrailerPlayer(context).apply {
             playWhenReady = true
             val isOld = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
             trackSelectionParameters = trackSelectionParameters.buildUpon()
@@ -369,6 +396,22 @@ fun TrailerBackgroundPlayer(
         }
     }
     val active = rememberInForeground()
+    var firstFrame by remember(stream.videoUrl) { mutableStateOf(false) }
+
+    // Never sit forever on a trailer that won't show a picture: give up
+    // cleanly (while still on the page) and say so.
+    LaunchedEffect(player) {
+        delay(20_000)
+        if (!firstFrame) {
+            YouTubeTrailerExtractor.note(
+                "No picture after 20 seconds (player state ${player.playbackState}, " +
+                    "buffered ${player.totalBufferedDuration / 1000}s) — gave up."
+            )
+            onReady(false)
+            onFailed()
+            onEnded()
+        }
+    }
 
     LaunchedEffect(muted, player) {
         player.volume = if (muted) 0f else 1f
@@ -381,6 +424,7 @@ fun TrailerBackgroundPlayer(
     DisposableEffect(player, stream.videoUrl) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
+                firstFrame = true
                 onReady(true)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -426,7 +470,7 @@ fun TrailerBackgroundPlayer(
 
     AndroidView(
         factory = { ctx ->
-            (LayoutInflater.from(ctx).inflate(R.layout.preview_player, null) as PlayerView).apply {
+            (LayoutInflater.from(ctx).inflate(R.layout.trailer_player, null) as PlayerView).apply {
                 this.player = player
                 isFocusable = false
                 descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
