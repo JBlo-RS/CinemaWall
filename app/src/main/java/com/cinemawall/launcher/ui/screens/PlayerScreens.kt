@@ -78,6 +78,9 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -397,16 +400,62 @@ fun TrailerBackgroundPlayer(
     }
     val active = rememberInForeground()
     var firstFrame by remember(stream.videoUrl) { mutableStateOf(false) }
+    var onHls by remember(stream.videoUrl) { mutableStateOf(stream.isHls) }
+    val downloaded = remember(stream.videoUrl) { java.util.concurrent.atomic.AtomicLong(0) }
 
-    // Never sit forever on a trailer that won't show a picture: give up
-    // cleanly (while still on the page) and say so.
-    LaunchedEffect(player) {
-        delay(20_000)
-        if (!firstFrame) {
-            YouTubeTrailerExtractor.note(
-                "No picture after 20 seconds (player state ${player.playbackState}, " +
-                    "buffered ${player.totalBufferedDuration / 1000}s) — gave up."
+    // Trailer media is downloaded with the player's plain default identity, as
+    // Nuvio does. Claiming to be Safari or the YouTube app here got the
+    // download throttled to ~20 KB/s, so the trailer never finished buffering.
+    val factory = remember(stream.videoUrl) {
+        val http = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(10_000)
+            .setReadTimeoutMs(15_000)
+            .setTransferListener(object : TransferListener {
+                override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+                override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+                override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+                    downloaded.addAndGet(bytesTransferred.toLong())
+                }
+                override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+            })
+        // YouTube files are fetched in 10 MB pieces; whole-file requests get throttled or cut off.
+        DefaultMediaSourceFactory(context).setDataSourceFactory(YouTubeChunkedDataSource.Factory(http))
+    }
+
+    fun load(hls: Boolean) {
+        val hlsUrl = if (stream.isHls) stream.videoUrl else stream.hlsFallback
+        when {
+            hls && hlsUrl != null -> player.setMediaSource(
+                factory.createMediaSource(MediaItem.Builder().setUri(hlsUrl).setMimeType(MimeTypes.APPLICATION_M3U8).build())
             )
+            !stream.audioUrl.isNullOrBlank() -> player.setMediaSource(
+                MergingMediaSource(
+                    factory.createMediaSource(MediaItem.fromUri(stream.videoUrl)),
+                    factory.createMediaSource(MediaItem.fromUri(stream.audioUrl)),
+                )
+            )
+            else -> player.setMediaSource(factory.createMediaSource(MediaItem.fromUri(stream.videoUrl)))
+        }
+        player.prepare()
+    }
+
+    // Never sit forever on a trailer that won't show a picture. After 20 s with
+    // no picture, switch from the separate files to HLS if there is one;
+    // otherwise give up cleanly (while still on the page) and say so.
+    LaunchedEffect(player, onHls) {
+        val startBytes = downloaded.get()
+        delay(20_000)
+        if (firstFrame) return@LaunchedEffect
+        val kb = (downloaded.get() - startBytes) / 1024
+        val line = "No picture after 20 s on ${if (onHls) "HLS" else "separate files"} " +
+            "(player state ${player.playbackState}, buffered ${player.totalBufferedDuration / 1000}s, downloaded $kb KB)"
+        if (!onHls && stream.hlsFallback != null) {
+            YouTubeTrailerExtractor.note("$line — trying HLS.")
+            load(true)
+            onHls = true
+        } else {
+            YouTubeTrailerExtractor.note("$line — gave up.")
             onReady(false)
             onFailed()
             onEnded()
@@ -424,6 +473,9 @@ fun TrailerBackgroundPlayer(
     DisposableEffect(player, stream.videoUrl) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
+                if (!firstFrame) {
+                    YouTubeTrailerExtractor.note("Picture showing (${if (onHls) "HLS" else "separate files"}, ${downloaded.get() / 1024} KB downloaded).")
+                }
                 firstFrame = true
                 onReady(true)
             }
@@ -434,33 +486,22 @@ fun TrailerBackgroundPlayer(
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
-                YouTubeTrailerExtractor.note("Player stopped: ${error.errorCodeName}" + (error.cause?.message?.let { " ($it)" } ?: ""))
+                val why = "Player stopped: ${error.errorCodeName}" + (error.cause?.message?.let { " ($it)" } ?: "")
+                if (!onHls && !firstFrame && stream.hlsFallback != null) {
+                    YouTubeTrailerExtractor.note("$why — trying HLS.")
+                    load(true)
+                    onHls = true
+                    return
+                }
+                YouTubeTrailerExtractor.note(why)
                 onReady(false)
                 onFailed()
                 onEnded()
             }
         }
         player.addListener(listener)
-        val ua = stream.userAgent.ifBlank { IptvRepository.USER_AGENT }
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(ua)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
-        // YouTube files are fetched in 10 MB pieces; whole-file requests get throttled or cut off.
-        val factory = DefaultMediaSourceFactory(context).setDataSourceFactory(YouTubeChunkedDataSource.Factory(http))
-        if (!stream.audioUrl.isNullOrBlank()) {
-            val vSrc = factory.createMediaSource(MediaItem.fromUri(stream.videoUrl))
-            val aSrc = factory.createMediaSource(MediaItem.fromUri(stream.audioUrl))
-            player.setMediaSource(MergingMediaSource(vSrc, aSrc))
-        } else {
-            val item = MediaItem.Builder().setUri(stream.videoUrl).apply {
-                if (stream.isHls) setMimeType(MimeTypes.APPLICATION_M3U8)
-            }.build()
-            player.setMediaSource(factory.createMediaSource(item))
-        }
         player.volume = if (muted) 0f else 1f
-        player.prepare()
+        load(onHls)
         onDispose {
             onReady(false)
             player.removeListener(listener)

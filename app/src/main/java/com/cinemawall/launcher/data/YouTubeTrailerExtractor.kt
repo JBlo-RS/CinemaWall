@@ -18,6 +18,8 @@ data class TrailerStream(
     val audioUrl: String? = null,
     val isHls: Boolean = false,
     val userAgent: String = "",
+    /** An HLS stream for the same trailer, tried if the separate files don't play. */
+    val hlsFallback: String? = null,
     val expiresAt: Long = System.currentTimeMillis() + 45 * 60_000L,
 )
 
@@ -300,8 +302,12 @@ object YouTubeTrailerExtractor {
                 .take(3)
             for (a in audios) {
                 val audioUrl = reachable(a.url, a.client.userAgent, log, "audio (${a.client.name})") ?: continue
-                log += "Using separate ${v.height}p video + audio."
-                return TrailerStream(videoUrl = videoUrl, audioUrl = audioUrl, isHls = false, userAgent = v.client.userAgent)
+                val hlsBackup = found.hls.sortedBy { clientRank(it) }.firstOrNull()?.url
+                log += "Using separate ${v.height}p video + audio" + if (hlsBackup != null) " (HLS as backup)." else "."
+                return TrailerStream(
+                    videoUrl = videoUrl, audioUrl = audioUrl, isHls = false,
+                    userAgent = v.client.userAgent, hlsFallback = hlsBackup,
+                )
             }
         }
 
@@ -341,7 +347,8 @@ object YouTubeTrailerExtractor {
     /** null when the link works, otherwise a short reason. */
     private fun probe(url: String, userAgent: String): String? = try {
         val sep = if (url.contains('?')) '&' else '?'
-        val req = Request.Builder().url("$url${sep}range=0-1023").header("User-Agent", userAgent).get().build()
+        // Same plain identity the player downloads with (no browser/app user agent).
+        val req = Request.Builder().url("$url${sep}range=0-1023").get().build()
         probeHttp.newCall(req).execute().use { resp ->
             val type = resp.header("Content-Type").orEmpty()
             val bytes = resp.body?.bytes()?.size ?: 0
@@ -373,7 +380,7 @@ object YouTubeTrailerExtractor {
     }
 
     private fun manifestOk(url: String, userAgent: String, log: MutableList<String>, client: String): Boolean = try {
-        val req = Request.Builder().url(url).header("User-Agent", userAgent).get().build()
+        val req = Request.Builder().url(url).get().build()
         probeHttp.newCall(req).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             val ok = resp.isSuccessful && text.trimStart().startsWith("#EXTM3U")
