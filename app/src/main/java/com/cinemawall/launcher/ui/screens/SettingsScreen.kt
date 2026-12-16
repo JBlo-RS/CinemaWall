@@ -75,7 +75,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class Section(val label: String) {
-    Live("Live TV & guide"), Groups("Channel groups"), Home("Home screen"), HomeButton("Home button"), Remote("Phone remote"), Ai("AI Concierge"), Apps("Apps"), About("About")
+    Live("Live TV & guide"), Groups("Channel groups"), Home("Home screen"), HomeButton("Home button"), Remote("Phone remote"), Ai("AI Concierge"), Apps("Apps"), About("Updates & About")
 }
 
 @Composable
@@ -542,6 +542,7 @@ private fun HomeButtonSettings() {
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Pill("Open accessibility settings", primary = true) {
+            HomeButtonService.inSystemSettings = true
             val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try { context.startActivity(i) } catch (_: Exception) { app.apps.openSystemSettings() }
         }
@@ -743,6 +744,7 @@ private fun AboutSettings() {
             Pill(if (update.checkingNow || update.downloading) "Checking…" else "Check for updates") {
                 app.updater.checkForUpdates(manual = true)
             }
+            Pill("Open Fire TV settings") { app.apps.openSystemSettings() }
         }
     }
 

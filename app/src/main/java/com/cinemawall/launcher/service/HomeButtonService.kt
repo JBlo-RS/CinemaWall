@@ -24,12 +24,26 @@ class HomeButtonService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName) {
+            inSystemSettings = false
+            return
+        }
+        if (inSystemSettings) return
+        val cls = event.className?.toString().orEmpty()
+        if (cls.contains("Setting", ignoreCase = true) ||
+            cls.contains("Manage", ignoreCase = true) ||
+            cls.contains("Preference", ignoreCase = true) ||
+            cls.contains("Dialog", ignoreCase = true)
+        ) return
         if (pkg in AMAZON_HOME && enabled()) openCinemaWall()
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_HOME && enabled()) {
-            if (event.action == KeyEvent.ACTION_UP) openCinemaWall()
+            if (event.action == KeyEvent.ACTION_UP) {
+                inSystemSettings = false
+                openCinemaWall()
+            }
             return true
         }
         return false
@@ -53,6 +67,9 @@ class HomeButtonService : AccessibilityService() {
     }
 
     companion object {
+        /** True while the user intentionally opened Fire TV / Android Settings from Cinema Wall. */
+        @Volatile var inSystemSettings: Boolean = false
+
         /** Package names Amazon has used for the Fire TV home screen. */
         val AMAZON_HOME = setOf(
             "com.amazon.tv.launcher",

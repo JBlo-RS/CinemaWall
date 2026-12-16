@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.cinemawall.launcher.service.HomeButtonService
 import com.cinemawall.launcher.ui.CinemaWallRoot
 import com.cinemawall.launcher.ui.Navigator
 import com.cinemawall.launcher.ui.Route
@@ -62,6 +63,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        HomeButtonService.inSystemSettings = false
         CinemaWallApp.instance.apps.reload()
         // Catches up if the playlist or guide went stale while the TV was idle.
         CinemaWallApp.instance.iptv.refreshIfStale()

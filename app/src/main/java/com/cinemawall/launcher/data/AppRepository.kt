@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
+import com.cinemawall.launcher.service.HomeButtonService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,14 +74,34 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     }
 
     fun openAppInfo(pkg: String) {
+        HomeButtonService.inSystemSettings = true
         val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try { context.startActivity(i) } catch (_: Exception) {}
+        try { context.startActivity(i) } catch (_: Exception) {
+            HomeButtonService.inSystemSettings = false
+        }
     }
 
     fun openSystemSettings() {
-        val i = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try { context.startActivity(i) } catch (_: Exception) {}
+        HomeButtonService.inSystemSettings = true
+        val pm = context.packageManager
+        val candidates = listOfNotNull(
+            Intent(Intent.ACTION_MAIN).setClassName("com.amazon.tv.settings.v2", "com.amazon.tv.settings.v2.tv.MainActivity"),
+            pm.getLaunchIntentForPackage("com.amazon.tv.settings.v2"),
+            pm.getLaunchIntentForPackage("com.amazon.tv.settings"),
+            Intent(Intent.ACTION_MAIN).setClassName("com.amazon.tv.launcher", "com.amazon.tv.launcher.ui.SettingsActivity"),
+            Intent(Settings.ACTION_SETTINGS),
+            Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS),
+        )
+        for (raw in candidates) {
+            val i = Intent(raw).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                context.startActivity(i)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        HomeButtonService.inSystemSettings = false
     }
 
     fun isInstalled(pkg: String): Boolean = try {
