@@ -84,6 +84,8 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import java.io.IOException
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.source.LoadEventInfo
@@ -383,7 +385,18 @@ fun buildTrailerPlayer(context: Context): ExoPlayer {
         .setPrioritizeTimeOverSizeThresholds(false)
         .setBackBuffer(0, false)
         .build()
-    return ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+    // Decode trailer video in software first. The report showed the player
+    // stuck inside MediaCodec.native_setup waiting for one of the Firestick's
+    // few hardware video decoders; software decoders have no such limit, and a
+    // 720p trailer is light enough for them. Films and live TV keep hardware.
+    val softwareFirst = MediaCodecSelector { mimeType, requiresSecure, requiresTunneling ->
+        val decoders = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecure, requiresTunneling)
+        if (mimeType.startsWith("video/")) decoders.sortedBy { if (it.softwareOnly) 0 else 1 } else decoders
+    }
+    val renderers = DefaultRenderersFactory(context)
+        .setEnableDecoderFallback(true)
+        .setMediaCodecSelector(softwareFirst)
+    return ExoPlayer.Builder(context, renderers)
         .setLoadControl(loadControl)
         .setDetachSurfaceTimeoutMs(500)
         .setReleaseTimeoutMs(500)

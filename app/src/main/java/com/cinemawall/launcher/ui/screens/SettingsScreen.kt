@@ -767,10 +767,18 @@ private fun AboutSettings() {
             "What happened the last time a trailer tried to load. Take a photo of this if trailers don't play.",
             color = cw.text2, fontSize = 14.sp,
         )
-        Text(
-            YouTubeTrailerExtractor.lastReport.lines().take(45).joinToString("\n"),
-            color = cw.text2, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp,
-        )
+        Text("Use ▲▼ to scroll through it.", color = cw.muted, fontSize = 13.sp)
+        // Selectable blocks of lines: Down moves through the report (and the page
+        // scrolls with it) instead of jumping back to the menu on the left.
+        YouTubeTrailerExtractor.lastReport.lines().take(60).chunked(8).forEach { block ->
+            Text(
+                block.joinToString("\n"),
+                color = cw.text2, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp,
+                modifier = Modifier.fillMaxWidth()
+                    .tvFocusable(RoundedCornerShape(8.dp), scale = 1.0f) {}
+                    .padding(4.dp),
+            )
+        }
     }
 
     val crashFile = remember { java.io.File(context.filesDir, CinemaWallApp.CRASH_FILE) }

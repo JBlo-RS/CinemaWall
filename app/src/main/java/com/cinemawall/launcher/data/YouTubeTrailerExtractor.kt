@@ -283,8 +283,8 @@ object YouTubeTrailerExtractor {
 
     /** Picks the first stream that really downloads: separate files, then HLS, then combined. */
     private fun choose(found: Found, log: MutableList<String>): TrailerStream? {
-        // Older Fire OS (6) sticks struggle above 720p.
-        val maxH = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) 720 else 1080
+        // At most 720p: trailers are decoded in software, which handles 720p comfortably.
+        val maxH = 720
 
         // 1. Separate H.264 video + AAC audio: best picture first, then the earlier app.
         val videos = found.video.filter { it.height in 360..maxH }
