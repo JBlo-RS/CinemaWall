@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.cinemawall.launcher.ui.screens
 
 import android.content.Context
@@ -41,6 +43,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import com.cinemawall.launcher.ui.LocalUpdateBannerFocus
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -104,6 +110,7 @@ fun SettingsScreen(nav: Navigator) {
             delay(250)
             section = target
         }
+        val bannerFocus = LocalUpdateBannerFocus.current
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
             Column(Modifier.width(280.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Section.entries.forEachIndexed { i, s ->
@@ -133,7 +140,17 @@ fun SettingsScreen(nav: Navigator) {
                 }
             }
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                Modifier.weight(1f)
+                    // Pressing Up at the top of a page goes to the update bar if it's
+                    // showing, otherwise nowhere (it used to jump into the side menu).
+                    .focusProperties {
+                        exit = { direction ->
+                            if (direction == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
+                            else FocusRequester.Default
+                        }
+                    }
+                    .focusGroup()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 when (section) {

@@ -520,22 +520,43 @@ private fun RatingPillBadge(rating: String) {
 }
 
 @Composable
-private fun NuvioDetailLogoOrTitle(title: String, logoUrl: String) {
-    if (logoUrl.isNotBlank()) {
-        AsyncImage(
-            model = logoUrl,
-            contentDescription = title,
-            contentScale = ContentScale.Fit,
-            alignment = Alignment.BottomStart,
-            modifier = Modifier.heightIn(max = 88.dp).widthIn(max = 420.dp),
-        )
-    } else {
-        Text(
-            title.uppercase(),
-            color = Color(0xFFEAF2FF), fontSize = 42.sp, lineHeight = 46.sp,
-            fontFamily = DisplayFont, fontWeight = FontWeight.Black, letterSpacing = 4.sp,
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
+private fun NuvioDetailLogoOrTitle(title: String, logoUrl: String, detailsLoaded: Boolean) {
+    // Show the title logo once it has actually downloaded (fading in), instead of
+    // flashing the title as plain text first. Plain text is only used when there
+    // is no logo, the logo fails, or the details take more than 2.5 s to arrive.
+    var waitedLong by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(2_500)
+        waitedLong = true
+    }
+    var logoState by remember(logoUrl) { mutableIntStateOf(0) } // 0 loading, 1 shown, 2 failed
+    val showText = when {
+        logoUrl.isNotBlank() -> logoState == 2
+        else -> detailsLoaded || waitedLong
+    }
+    val logoAlpha by animateFloatAsState(if (logoState == 1) 1f else 0f, tween(350), label = "logoFade")
+    val textAlpha by animateFloatAsState(if (showText) 1f else 0f, tween(350), label = "titleFade")
+    Box(Modifier.heightIn(min = 88.dp), contentAlignment = Alignment.BottomStart) {
+        if (logoUrl.isNotBlank() && logoState != 2) {
+            AsyncImage(
+                model = logoUrl,
+                contentDescription = title,
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.BottomStart,
+                onSuccess = { logoState = 1 },
+                onError = { logoState = 2 },
+                modifier = Modifier.heightIn(max = 88.dp).widthIn(max = 420.dp).alpha(logoAlpha),
+            )
+        }
+        if (showText) {
+            Text(
+                title.uppercase(),
+                color = Color(0xFFEAF2FF), fontSize = 42.sp, lineHeight = 46.sp,
+                fontFamily = DisplayFont, fontWeight = FontWeight.Black, letterSpacing = 4.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.alpha(textAlpha),
+            )
+        }
     }
 }
 
@@ -860,7 +881,7 @@ fun MovieDetailScreen(nav: Navigator, id: String) {
             Spacer(Modifier.height(225.dp))
 
             Column(Modifier.widthIn(max = 650.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                NuvioDetailLogoOrTitle(cleanTitle, logoUrl)
+                NuvioDetailLogoOrTitle(cleanTitle, logoUrl, detailsLoaded = tmdb != null)
 
                 // Nuvio-style circular + pill action bar
                 Row(
@@ -1132,7 +1153,7 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
             Spacer(Modifier.height(170.dp))
 
             Column(Modifier.widthIn(max = 650.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                NuvioDetailLogoOrTitle(cleanTitle, logoUrl)
+                NuvioDetailLogoOrTitle(cleanTitle, logoUrl, detailsLoaded = tmdb != null)
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

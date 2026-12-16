@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.VideoSize
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -434,6 +435,24 @@ fun TrailerBackgroundPlayer(
     }
     val active = rememberInForeground()
     var firstFrame by remember(stream.videoUrl) { mutableStateOf(false) }
+    // The video area only takes its proper size during a screen layout; inside
+    // this page that didn't happen until a button press, so the trailer played
+    // with sound but no picture. Re-lay it out ourselves when video arrives.
+    val viewRef = remember { arrayOfNulls<PlayerView>(1) }
+    fun relayout() {
+        val v = viewRef[0] ?: return
+        v.post {
+            if (v.width > 0 && v.height > 0) {
+                v.measure(
+                    View.MeasureSpec.makeMeasureSpec(v.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(v.height, View.MeasureSpec.EXACTLY),
+                )
+                v.layout(v.left, v.top, v.right, v.bottom)
+            }
+            v.requestLayout()
+            v.invalidate()
+        }
+    }
     var onHls by remember(stream.videoUrl) { mutableStateOf(stream.isHls) }
     val downloaded = remember(stream.videoUrl) { java.util.concurrent.atomic.AtomicLong(0) }
     val startedAt = remember(stream.videoUrl) { SystemClock.elapsedRealtime() }
@@ -512,7 +531,11 @@ fun TrailerBackgroundPlayer(
 
     DisposableEffect(player, stream.videoUrl) {
         val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                relayout()
+            }
             override fun onRenderedFirstFrame() {
+                relayout()
                 if (!firstFrame) {
                     YouTubeTrailerExtractor.note("Picture showing (${if (onHls) "HLS" else "separate files"}, ${downloaded.get() / 1024} KB downloaded).")
                 }
@@ -579,7 +602,7 @@ fun TrailerBackgroundPlayer(
 
     AndroidView(
         factory = { ctx ->
-            (LayoutInflater.from(ctx).inflate(R.layout.trailer_player, null) as PlayerView).apply {
+            (LayoutInflater.from(ctx).inflate(R.layout.trailer_player, null) as PlayerView).also { viewRef[0] = it }.apply {
                 this.player = player
                 isFocusable = false
                 descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS

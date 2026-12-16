@@ -594,3 +594,9 @@ fun Modifier.rowFocusGroup(rf: RowFocus): Modifier =
 fun Modifier.rowFocusItem(rf: RowFocus, index: Int): Modifier =
     this.onFocusChanged { if (it.isFocused) rf.last = index }
         .focusRequester(rf.requester(index))
+
+/** A scroll behaviour that never auto-scrolls to the focused item (rows that scroll themselves). */
+@androidx.compose.foundation.ExperimentalFoundationApi
+val NoAutoScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.cinemawall.launcher.ui.screens
 
 import androidx.compose.foundation.background
@@ -41,6 +43,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.cinemawall.launcher.CinemaWallApp
+import com.cinemawall.launcher.ui.NoAutoScroll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.lazy.LazyListState
 import com.cinemawall.launcher.data.AppEntry
 import com.cinemawall.launcher.data.Channel
 import com.cinemawall.launcher.data.ChannelFilter
@@ -159,6 +169,19 @@ fun HomeScreen(nav: Navigator) {
     val seriesListState = rememberLazyListState(
         initialFirstVisibleItemIndex = if (restoreRow == 1) restoreSeriesIdx else 0,
     )
+    // Keep the selected poster in the third slot, scrolling by tile position
+    // (not by measured size, which changes while posters grow and shrink).
+    val pinScope = rememberCoroutineScope()
+    var pinJob by remember { mutableStateOf<Job?>(null) }
+    fun pinTo(state: LazyListState, index: Int) {
+        val target = (index - 2).coerceAtLeast(0)
+        pinJob?.cancel()
+        pinJob = pinScope.launch {
+            state.animateScrollToItem(target)
+            delay(230) // once the poster has finished growing, settle (matters at the row's end)
+            state.animateScrollToItem(target)
+        }
+    }
     val topMoviesRF = rememberRowFocus(if (restoreRow == 0) restoreMovieIdx else 0)
     val topSeriesRF = rememberRowFocus(if (restoreRow == 1) restoreSeriesIdx else 0)
     val firstFocus = remember { FocusRequester() }
@@ -300,29 +323,34 @@ fun HomeScreen(nav: Navigator) {
                         val upTarget = topRowUpTarget()
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SectionTitle(if (isTmdb) "TMDB's top movies of the week" else "Netflix UK · Top 10 movies")
-                            LazyRow(
-                                state = moviesListState,
-                                modifier = Modifier.bleed().rowFocusGroup(topMoviesRF),
-                                contentPadding = RowPad,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                itemsIndexed(topMovies, key = { _, hit -> "topm-" + hit.vod.id }) { i, hit ->
-                                    RankedPosterCard(
-                                        rank = hit.displayRank,
-                                        title = hit.entry.searchTitle,
-                                        posterUrl = hit.entry.poster.ifBlank { hit.vod.poster } ?: hit.entry.backdrop,
-                                        backdropUrl = hit.entry.backdrop.ifBlank { null },
-                                        modifier = (if (i == targetIdx) rowFocus else Modifier).rowFocusItem(topMoviesRF, i),
-                                        upTarget = upTarget,
-                                        onFocus = {
+                            // No automatic scrolling here: the row scrolls by tile position (pinTo),
+                            // so the growing/shrinking posters can't make it flick back and forth.
+                            CompositionLocalProvider(LocalBringIntoViewSpec provides NoAutoScroll) {
+                                LazyRow(
+                                    state = moviesListState,
+                                    modifier = Modifier.bleed().rowFocusGroup(topMoviesRF),
+                                    contentPadding = RowPad,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    itemsIndexed(topMovies, key = { _, hit -> "topm-" + hit.vod.id }) { i, hit ->
+                                        RankedPosterCard(
+                                            rank = hit.displayRank,
+                                            title = hit.entry.searchTitle,
+                                            posterUrl = hit.entry.poster.ifBlank { hit.vod.poster } ?: hit.entry.backdrop,
+                                            backdropUrl = hit.entry.backdrop.ifBlank { null },
+                                            modifier = (if (i == targetIdx) rowFocus else Modifier).rowFocusItem(topMoviesRF, i),
+                                            upTarget = upTarget,
+                                            onFocus = {
+                                                nav.homeRow = 0
+                                                nav.homeIndex = i
+                                                hero = HeroTarget.TopFilm(hit.vod, hit.entry)
+                                                pinTo(moviesListState, i)
+                                            },
+                                        ) {
                                             nav.homeRow = 0
                                             nav.homeIndex = i
-                                            hero = HeroTarget.TopFilm(hit.vod, hit.entry)
-                                        },
-                                    ) {
-                                        nav.homeRow = 0
-                                        nav.homeIndex = i
-                                        nav.go(Route.MovieDetail(hit.vod.id))
+                                            nav.go(Route.MovieDetail(hit.vod.id))
+                                        }
                                     }
                                 }
                             }
@@ -336,29 +364,34 @@ fun HomeScreen(nav: Navigator) {
                         val upTarget = topRowUpTarget()
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SectionTitle(if (isTmdb) "TMDB's top TV shows of the week" else "Netflix UK · Top 10 TV shows")
-                            LazyRow(
-                                state = seriesListState,
-                                modifier = Modifier.bleed().rowFocusGroup(topSeriesRF),
-                                contentPadding = RowPad,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                itemsIndexed(topSeries, key = { _, hit -> "tops-" + hit.series.id }) { i, hit ->
-                                    RankedPosterCard(
-                                        rank = hit.displayRank,
-                                        title = hit.entry.searchTitle,
-                                        posterUrl = hit.entry.poster.ifBlank { hit.series.poster } ?: hit.entry.backdrop,
-                                        backdropUrl = hit.entry.backdrop.ifBlank { null },
-                                        modifier = (if (i == targetIdx) rowFocus else Modifier).rowFocusItem(topSeriesRF, i),
-                                        upTarget = upTarget,
-                                        onFocus = {
+                            // No automatic scrolling here: the row scrolls by tile position (pinTo),
+                            // so the growing/shrinking posters can't make it flick back and forth.
+                            CompositionLocalProvider(LocalBringIntoViewSpec provides NoAutoScroll) {
+                                LazyRow(
+                                    state = seriesListState,
+                                    modifier = Modifier.bleed().rowFocusGroup(topSeriesRF),
+                                    contentPadding = RowPad,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    itemsIndexed(topSeries, key = { _, hit -> "tops-" + hit.series.id }) { i, hit ->
+                                        RankedPosterCard(
+                                            rank = hit.displayRank,
+                                            title = hit.entry.searchTitle,
+                                            posterUrl = hit.entry.poster.ifBlank { hit.series.poster } ?: hit.entry.backdrop,
+                                            backdropUrl = hit.entry.backdrop.ifBlank { null },
+                                            modifier = (if (i == targetIdx) rowFocus else Modifier).rowFocusItem(topSeriesRF, i),
+                                            upTarget = upTarget,
+                                            onFocus = {
+                                                nav.homeRow = 1
+                                                nav.homeIndex = i
+                                                hero = HeroTarget.TopShow(hit.series, hit.entry)
+                                                pinTo(seriesListState, i)
+                                            },
+                                        ) {
                                             nav.homeRow = 1
                                             nav.homeIndex = i
-                                            hero = HeroTarget.TopShow(hit.series, hit.entry)
-                                        },
-                                    ) {
-                                        nav.homeRow = 1
-                                        nav.homeIndex = i
-                                        nav.go(Route.SeriesDetail(hit.series.id))
+                                            nav.go(Route.SeriesDetail(hit.series.id))
+                                        }
                                     }
                                 }
                             }
