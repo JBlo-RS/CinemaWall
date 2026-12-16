@@ -7,6 +7,7 @@ import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
 import com.cinemawall.launcher.data.AiConcierge
 import com.cinemawall.launcher.data.AppRepository
+import com.cinemawall.launcher.data.AppUpdater
 import com.cinemawall.launcher.data.IptvRepository
 import com.cinemawall.launcher.data.Prefs
 import com.cinemawall.launcher.data.RemoteControl
@@ -42,6 +43,8 @@ class CinemaWallApp : Application(), ImageLoaderFactory {
         private set
     lateinit var top10: Top10Store
         private set
+    lateinit var updater: AppUpdater
+        private set
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -68,10 +71,12 @@ class CinemaWallApp : Application(), ImageLoaderFactory {
         remote = RemoteControl(this, prefs, iptv, scope)
         ai = AiConcierge(prefs, iptv)
         top10 = Top10Store(this, prefs, iptv, scope)
+        updater = AppUpdater(this, scope)
         iptv.start()
         apps.reload()
         remote.start()
         top10.refreshIfStale()
+        updater.checkForUpdates()
     }
 
     companion object {

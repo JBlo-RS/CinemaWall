@@ -9,6 +9,7 @@
 
 const TMDB_API = 'https://api.themoviedb.org/3';
 const IMG_BACKDROP = 'https://image.tmdb.org/t/p/w1280';
+const IMG_POSTER = 'https://image.tmdb.org/t/p/w500';
 const IMG_LOGO = 'https://image.tmdb.org/t/p/w500';
 
 // Skip kids / news / talk / soap genres on the Home discovery charts
@@ -79,12 +80,14 @@ async function enrichList(rawItems, type, key) {
     const vote = Number(it.vote_average || 0);
     return {
       rank: i + 1,
+      tmdbId: it.id || 0,
       title,
       searchTitle: title,
       synopsis: String(it.overview || '').trim(),
       year,
       releaseDate: formatDate(rawDate),
       rating: vote > 0 ? vote.toFixed(1) : '',
+      poster: it.poster_path ? `${IMG_POSTER}${it.poster_path}` : '',
       backdrop: it.backdrop_path ? `${IMG_BACKDROP}${it.backdrop_path}` : '',
       logo: logos[i] || '',
     };

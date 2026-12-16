@@ -1,5 +1,8 @@
 package com.cinemawall.launcher.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
@@ -20,10 +25,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,13 +47,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,7 +70,10 @@ import com.cinemawall.launcher.CinemaWallApp
 import com.cinemawall.launcher.data.DisplayNames
 import com.cinemawall.launcher.data.Episode
 import com.cinemawall.launcher.data.MediaMeta
+import com.cinemawall.launcher.data.NetflixTop10Parser
 import com.cinemawall.launcher.data.Series
+import com.cinemawall.launcher.data.TrailerStream
+import com.cinemawall.launcher.data.YouTubeTrailerExtractor
 import com.cinemawall.launcher.data.episodeKey
 import com.cinemawall.launcher.data.matches
 import com.cinemawall.launcher.ui.AppShell
@@ -75,6 +97,7 @@ import com.cinemawall.launcher.ui.rememberNow
 import com.cinemawall.launcher.ui.rememberRowFocus
 import com.cinemawall.launcher.ui.rowFocusGroup
 import com.cinemawall.launcher.ui.rowFocusItem
+import com.cinemawall.launcher.ui.tvFocusable
 import kotlinx.coroutines.delay
 
 /** Full-bleed NexTV backdrop behind the top of Movies and Series browsers. */
@@ -222,9 +245,9 @@ fun MoviesScreen(nav: Navigator) {
                     }
                     Spacer(Modifier.height(10.dp))
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(7),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        columns = GridCells.Fixed(6),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
                         contentPadding = RowPad,
                         modifier = Modifier.weight(1f).bleed(),
                     ) {
@@ -233,7 +256,7 @@ fun MoviesScreen(nav: Navigator) {
                             PosterCard(
                                 m.title, m.poster, m.year,
                                 modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
-                                width = 134.dp,
+                                width = 166.dp,
                                 onFocus = { focusedIdx = i },
                             ) { nav.go(Route.MovieDetail(m.id)) }
                         }
@@ -357,9 +380,9 @@ fun SeriesScreen(nav: Navigator) {
                     }
                     Spacer(Modifier.height(10.dp))
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(7),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        columns = GridCells.Fixed(6),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
                         contentPadding = RowPad,
                         modifier = Modifier.weight(1f).bleed(),
                     ) {
@@ -368,7 +391,7 @@ fun SeriesScreen(nav: Navigator) {
                             PosterCard(
                                 s.title, s.poster, if (s.episodeCount == 0) null else "${s.episodeCount} eps",
                                 modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
-                                width = 134.dp,
+                                width = 166.dp,
                                 onFocus = { focusedIdx = i },
                             ) { nav.go(Route.SeriesDetail(s.id)) }
                         }
@@ -380,7 +403,316 @@ fun SeriesScreen(nav: Navigator) {
 }
 
 // ---------------------------------------------------------------------------
-// NexTV-style Movie Detail Screen (House of the Dragon layout)
+// Nuvio-style Detail Building Blocks (Action Bar, Auto-Trailer, Circular Cast)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun NuvioPlayButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bg = if (focused) Color.White else Color(0xD9D4E6FF)
+    val fg = Color(0xFF0A0F1A)
+    Row(
+        modifier
+            .onFocusChanged { focused = it.isFocused }
+            .tvFocusable(RoundedCornerShape(50), scale = 1.07f, ring = false, onClick = onClick)
+            .background(bg)
+            .height(48.dp)
+            .padding(horizontal = 28.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Filled.PlayArrow, null, tint = fg, modifier = Modifier.size(22.dp))
+        Text(label, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun NuvioCircleButton(
+    active: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    content: @Composable (Color) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bg = when {
+        focused -> Color.White
+        active -> Color(0x554D9BFF)
+        else -> Color(0x36FFFFFF)
+    }
+    val fg = if (focused) Color(0xFF0A0F1A) else Color.White
+    Box(
+        modifier
+            .size(48.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .tvFocusable(CircleShape, scale = 1.10f, ring = false, onClick = onClick)
+            .background(bg)
+            .border(1.dp, if (focused) Color.White else Color(0x33FFFFFF), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        content(fg)
+    }
+}
+
+@Composable
+private fun EyeGlyph(tint: Color, slashed: Boolean) {
+    Canvas(Modifier.size(20.dp)) {
+        val s = Stroke(width = 1.8.dp.toPx())
+        val cy = size.height / 2f
+        val p = Path().apply {
+            moveTo(1.5.dp.toPx(), cy)
+            quadraticTo(size.width / 2f, 2.dp.toPx(), size.width - 1.5.dp.toPx(), cy)
+            quadraticTo(size.width / 2f, size.height - 2.dp.toPx(), 1.5.dp.toPx(), cy)
+            close()
+        }
+        drawPath(p, tint, style = s)
+        drawCircle(tint, radius = 3.dp.toPx(), center = Offset(size.width / 2f, cy))
+        if (slashed) {
+            drawLine(tint, Offset(3.dp.toPx(), 3.dp.toPx()), Offset(size.width - 3.dp.toPx(), size.height - 3.dp.toPx()), strokeWidth = 1.8.dp.toPx())
+        }
+    }
+}
+
+@Composable
+private fun TrailerGlyph(tint: Color, playing: Boolean, muted: Boolean) {
+    Canvas(Modifier.size(20.dp)) {
+        val s = Stroke(width = 1.7.dp.toPx())
+        drawRoundRect(
+            tint,
+            topLeft = Offset(1.dp.toPx(), 3.5.dp.toPx()),
+            size = Size(size.width - 2.dp.toPx(), size.height - 7.dp.toPx()),
+            cornerRadius = CornerRadius(4.dp.toPx()),
+            style = s,
+        )
+        val tri = Path().apply {
+            moveTo(8.dp.toPx(), 7.dp.toPx())
+            lineTo(14.dp.toPx(), size.height / 2f)
+            lineTo(8.dp.toPx(), size.height - 7.dp.toPx())
+            close()
+        }
+        drawPath(tri, tint)
+        if (playing && !muted) {
+            drawCircle(Color(0xFF4ADE80), radius = 2.6.dp.toPx(), center = Offset(size.width - 2.5.dp.toPx(), 3.5.dp.toPx()))
+        }
+    }
+}
+
+@Composable
+private fun RatingPillBadge(rating: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0xFFF5C518))
+                .padding(horizontal = 6.dp, vertical = 1.5.dp)
+        ) {
+            Text("TMDB", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.2.sp)
+        }
+        Text(rating, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun NuvioDetailLogoOrTitle(title: String, logoUrl: String) {
+    if (logoUrl.isNotBlank()) {
+        AsyncImage(
+            model = logoUrl,
+            contentDescription = title,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomStart,
+            modifier = Modifier.heightIn(max = 88.dp).widthIn(max = 420.dp),
+        )
+    } else {
+        Text(
+            title.uppercase(),
+            color = Color(0xFFEAF2FF), fontSize = 42.sp, lineHeight = 46.sp,
+            fontFamily = DisplayFont, fontWeight = FontWeight.Black, letterSpacing = 4.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SectionTabLabel(label: String, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val color = when {
+        focused -> Color.White
+        selected -> Color.White
+        else -> Color(0x88D0D8E8)
+    }
+    Text(
+        label,
+        color = color,
+        fontSize = 18.sp,
+        fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+        modifier = Modifier
+            .onFocusChanged { focused = it.isFocused }
+            .tvFocusable(RoundedCornerShape(8.dp), scale = 1.04f, ring = focused, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun CastCarousel(cast: List<NetflixTop10Parser.CastMember>, fallbackNames: String?) {
+    val members = remember(cast, fallbackNames) {
+        if (cast.isNotEmpty()) cast
+        else fallbackNames.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(10)
+            .map { NetflixTop10Parser.CastMember(name = it) }
+    }
+    if (members.isEmpty()) {
+        Text("Cast details will appear once loaded from TMDB.", color = Color(0x99D0D8E8), fontSize = 14.sp)
+        return
+    }
+    LazyRow(
+        modifier = Modifier.bleed(),
+        contentPadding = RowPad,
+        horizontalArrangement = Arrangement.spacedBy(22.dp),
+    ) {
+        itemsIndexed(members, key = { i, c -> "${c.name}-$i" }) { _, person ->
+            Column(
+                Modifier.width(120.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(108.dp)
+                        .tvFocusable(CircleShape, scale = 1.08f, ring = true) {}
+                        .background(Color(0xFF1D4F91))
+                        .border(1.5.dp, Color(0x33FFFFFF), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (person.photo.isNotBlank()) {
+                        AsyncImage(
+                            model = person.photo,
+                            contentDescription = person.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                        )
+                    } else {
+                        Text(
+                            person.name.take(1).uppercase(),
+                            color = Color.White,
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                Text(
+                    person.name,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                if (person.character.isNotBlank()) {
+                    Text(
+                        person.character,
+                        color = Color(0x99C8D4E8),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailBackdropWithAutoTrailer(
+    backdropUrl: String?,
+    seed: String,
+    trailerKey: String,
+    trailerRequested: Boolean,
+    trailerMuted: Boolean,
+    onTrailerState: (playing: Boolean) -> Unit,
+    onTrailerEnded: () -> Unit,
+) {
+    var stream by remember(trailerKey) { mutableStateOf<TrailerStream?>(null) }
+    var videoReady by remember(trailerKey) { mutableStateOf(false) }
+
+    // Auto-start trailer after idling 4 seconds on the detail screen (or immediately if user clicked Trailer)
+    LaunchedEffect(trailerKey, trailerRequested) {
+        videoReady = false
+        if (trailerKey.isBlank()) {
+            stream = null
+            onTrailerState(false)
+            return@LaunchedEffect
+        }
+        if (!trailerRequested) {
+            delay(4_000)
+        }
+        val resolved = YouTubeTrailerExtractor.resolve(trailerKey)
+        stream = resolved
+        if (resolved == null) onTrailerState(false)
+    }
+
+    val backdropAlpha by animateFloatAsState(
+        targetValue = if (videoReady) 0f else 1f,
+        animationSpec = tween(durationMillis = 650),
+        label = "trailerCrossfade",
+    )
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF060A12))) {
+        val activeStream = stream
+        if (activeStream != null) {
+            TrailerBackgroundPlayer(
+                stream = activeStream,
+                muted = trailerMuted,
+                modifier = Modifier.fillMaxSize(),
+                onReady = { ready ->
+                    videoReady = ready
+                    onTrailerState(ready)
+                },
+                onEnded = {
+                    videoReady = false
+                    stream = null
+                    onTrailerState(false)
+                    onTrailerEnded()
+                },
+            )
+        }
+
+        Box(Modifier.fillMaxSize().alpha(backdropAlpha)) {
+            DarkBackdropFallback(seed, Modifier.fillMaxSize())
+            if (!backdropUrl.isNullOrBlank()) {
+                AsyncImage(backdropUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+        }
+
+        // Nuvio cinematic dark-blue/black vignette scrim so hero text stays crisp over video or art
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.horizontalGradient(
+                    0f to Color(0xEB070C18),
+                    0.44f to Color(0xA6070C18),
+                    0.78f to Color(0x33070C18),
+                    1f to Color(0x1A070C18),
+                )
+            )
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Color(0x4D070C18),
+                    0.42f to Color.Transparent,
+                    0.80f to Color(0xD9070C18),
+                    1f to Color(0xF7070C18),
+                )
+            )
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Nuvio-style Movie Detail Screen (Full-bleed + Auto-Trailer + Circular Cast)
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -404,107 +736,200 @@ fun MovieDetailScreen(nav: Navigator, id: String) {
     val meta by produceState(app.iptv.cachedMeta(movie.id) ?: MediaMeta(), movie.id) {
         value = app.iptv.mediaMeta(movie.id)
     }
+    val knownTmdbId = remember(movie.id) { app.top10.knownTmdbIdForMovie(movie.id) }
+    val tmdb by produceState(
+        app.top10.cachedDetail("movie", cleanTitle, movie.year, knownTmdbId),
+        movie.id,
+        cleanTitle,
+        knownTmdbId,
+    ) {
+        if (value == null) value = app.top10.fetchDetail("movie", cleanTitle, movie.year, knownTmdbId)
+    }
+
     val resumePos = prefs.resumePosition(movie.id)
     val inWatchlist = prefs.isInWatchlist(movie.id)
+    val isWatched = prefs.isWatched(movie.id)
     val playFocus = remember { FocusRequester() }
     AutoFocus(playFocus)
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        // Full-bleed widescreen backdrop across the entire screen
-        DarkBackdropFallback(cleanTitle, Modifier.fillMaxSize())
-        val backdrop = meta.backdrop ?: movie.poster
-        if (!backdrop.isNullOrBlank()) {
-            AsyncImage(backdrop, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(
-                    0f to Color(0xF0000000),
-                    0.46f to Color(0xB8000000),
-                    0.82f to Color(0x33000000),
-                    1f to Color.Transparent,
-                )
-            )
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0f to Color(0x45000000), 0.55f to Color.Transparent, 1f to Color(0xEB000000))
-            )
+    var trailerEnabled by remember { mutableStateOf(true) }
+    var trailerRequested by remember { mutableStateOf(false) }
+    var trailerPlaying by remember { mutableStateOf(false) }
+    var trailerMuted by remember { mutableStateOf(false) }
+    var detailTab by remember { mutableIntStateOf(0) } // 0 = Creator and Cast, 1 = Trailer
+
+    val backdrop = tmdb?.backdrop?.ifBlank { null } ?: meta.backdrop ?: movie.poster
+    val logoUrl = tmdb?.logo.orEmpty()
+    val trailerKey = if (trailerEnabled) tmdb?.trailerKey.orEmpty() else ""
+    val director = tmdb?.director.orEmpty()
+    val synopsis = tmdb?.synopsis?.ifBlank { null } ?: meta.plot ?: "Ready to stream in $cleanGroup."
+    val genres = tmdb?.genres?.ifBlank { null } ?: meta.genre?.replace(", ", " • ").orEmpty()
+    val releaseDate = tmdb?.releaseDate?.ifBlank { null } ?: meta.releaseDate ?: movie.year.orEmpty()
+    val rating = tmdb?.rating?.ifBlank { null } ?: meta.rating.orEmpty()
+    val runtime = tmdb?.runtime?.ifBlank { null } ?: meta.duration.orEmpty()
+    val countries = tmdb?.countries.orEmpty()
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF060A12))) {
+        DetailBackdropWithAutoTrailer(
+            backdropUrl = backdrop,
+            seed = cleanTitle,
+            trailerKey = trailerKey,
+            trailerRequested = trailerRequested,
+            trailerMuted = trailerMuted,
+            onTrailerState = { trailerPlaying = it },
+            onTrailerEnded = { trailerRequested = false },
         )
 
-        Column(Modifier.fillMaxSize().padding(horizontal = 52.dp, vertical = 34.dp)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 56.dp, vertical = 30.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlassActionPill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { nav.back() }
                 Spacer(Modifier.weight(1f))
+                if (trailerPlaying) {
+                    GlassMetaPill(if (trailerMuted) "Trailer playing · Muted" else "Trailer playing", highlight = true)
+                    Spacer(Modifier.width(14.dp))
+                }
                 Text(clock(now), color = Color(0xCCFFFFFF), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(225.dp))
 
-            Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.widthIn(max = 650.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                NuvioDetailLogoOrTitle(cleanTitle, logoUrl)
+
+                // Nuvio-style circular + pill action bar
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    NuvioPlayButton(
+                        label = if (resumePos > 30_000L) "Resume" else "Play",
+                        modifier = Modifier.focusRequester(playFocus),
+                    ) {
+                        trailerEnabled = false
+                        nav.go(Route.PlayVod(movie.id, movie.title, movie.year ?: "Film", movie.url, backdrop))
+                    }
+                    NuvioCircleButton(active = inWatchlist, onClick = { prefs.toggleWatchlist(movie.id) }) { fg ->
+                        Icon(if (inWatchlist) Icons.Filled.Check else Icons.Filled.Add, null, tint = fg, modifier = Modifier.size(22.dp))
+                    }
+                    NuvioCircleButton(active = isWatched, onClick = { prefs.toggleWatched(movie.id) }) { fg ->
+                        EyeGlyph(fg, slashed = !isWatched)
+                    }
+                    if (!tmdb?.trailerKey.isNullOrBlank()) {
+                        NuvioCircleButton(
+                            active = trailerPlaying,
+                            onClick = {
+                                if (!trailerEnabled || !trailerPlaying) {
+                                    trailerEnabled = true
+                                    trailerMuted = false
+                                    trailerRequested = true
+                                } else {
+                                    trailerMuted = !trailerMuted
+                                }
+                            },
+                        ) { fg ->
+                            TrailerGlyph(fg, playing = trailerPlaying, muted = trailerMuted)
+                        }
+                    }
+                }
+
+                if (director.isNotBlank()) {
+                    Text(
+                        "Director: $director",
+                        color = Color(0xFFD6E4FF),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
                 Text(
-                    cleanTitle.uppercase(),
-                    color = Color.White, fontSize = 50.sp, lineHeight = 52.sp,
-                    fontFamily = DisplayFont, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    synopsis,
+                    color = Color(0xFFF0F4FA),
+                    fontSize = 14.5.sp,
+                    lineHeight = 21.sp,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
                 )
 
-                // NexTV frosted metadata pills
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlassMetaPill("My library")
-                    meta.rating?.let { GlassMetaPill("★ $it", highlight = true) }
-                    (meta.releaseDate ?: movie.year)?.let { GlassMetaPill(it) }
-                    meta.duration?.let { GlassMetaPill(it) }
-                    if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
-                }
-
-                // NexTV frosted dark-glass synopsis box
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x6E121318))
-                        .border(1.dp, Color(0x2BFFFFFF), RoundedCornerShape(14.dp))
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                // Primary metadata row: Genres • Date • TMDB Rating
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        meta.plot ?: "Ready to stream in $cleanGroup.",
-                        color = Color(0xFFE4E7EF), fontSize = 14.sp, lineHeight = 21.sp,
-                        maxLines = 5, overflow = TextOverflow.Ellipsis,
-                    )
-                    val extra = listOfNotNull(
-                        meta.genre,
-                        meta.cast?.let { "Cast: $it" },
-                    ).joinToString("  ·  ")
-                    if (extra.isNotBlank()) {
-                        Text(extra, color = Color(0xFF9EA5B8), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val primaryMeta = listOf(genres, releaseDate).filter { it.isNotBlank() }.joinToString("  •  ")
+                    if (primaryMeta.isNotBlank()) {
+                        Text(primaryMeta, color = Color(0xFFD4DCEE), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                    if (rating.isNotBlank()) {
+                        RatingPillBadge(rating)
                     }
                 }
 
-                // NexTV frosted action buttons
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GlassActionPill(
-                        label = if (resumePos > 30_000L) "Resume film" else "Play film",
-                        modifier = Modifier.focusRequester(playFocus),
-                        icon = Icons.Filled.PlayArrow,
+                // Secondary metadata row: Runtime • Countries • Quality
+                val secondaryMeta = listOf(runtime, countries).filter { it.isNotBlank() }.joinToString("  •  ")
+                if (secondaryMeta.isNotBlank() || quality.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        nav.go(Route.PlayVod(movie.id, movie.title, movie.year ?: "Film", movie.url, meta.backdrop ?: movie.poster))
-                    }
-                    GlassActionPill(
-                        label = if (inWatchlist) "✓ In my watchlist" else "+ Add to my watchlist",
-                    ) {
-                        prefs.toggleWatchlist(movie.id)
+                        if (secondaryMeta.isNotBlank()) {
+                            Text(secondaryMeta, color = Color(0xFFB4C0D8), fontSize = 12.5.sp)
+                        }
+                        if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
                     }
                 }
             }
-            Spacer(Modifier.height(28.dp))
+
+            Spacer(Modifier.height(34.dp))
+
+            // Scrollable Nuvio lower section: Creator and Cast | Trailer
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTabLabel("Creator and Cast", selected = detailTab == 0) { detailTab = 0 }
+                Text("|", color = Color(0x55FFFFFF), fontSize = 18.sp)
+                SectionTabLabel("Trailer", selected = detailTab == 1) { detailTab = 1 }
+            }
+            Spacer(Modifier.height(16.dp))
+
+            if (detailTab == 0) {
+                CastCarousel(tmdb?.cast.orEmpty(), meta.cast)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (tmdb?.trailerKey.isNullOrBlank()) {
+                        Text("No official trailer found on TMDB for this title.", color = Color(0x99D0D8E8), fontSize = 14.sp)
+                    } else {
+                        GlassActionPill(
+                            label = if (trailerPlaying) (if (trailerMuted) "Unmute trailer" else "Mute trailer") else "Play trailer now",
+                            icon = Icons.Filled.PlayArrow,
+                        ) {
+                            if (trailerPlaying) {
+                                trailerMuted = !trailerMuted
+                            } else {
+                                trailerEnabled = true
+                                trailerMuted = false
+                                trailerRequested = true
+                            }
+                        }
+                        if (trailerPlaying) {
+                            GlassActionPill("Stop trailer") {
+                                trailerEnabled = false
+                                trailerRequested = false
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(36.dp))
         }
     }
 }
 
 // ---------------------------------------------------------------------------
-// NexTV-style Series Detail Screen (House of the Dragon layout)
+// Nuvio-style Series Detail Screen (Auto-Trailer + Episodes + Circular Cast)
 // ---------------------------------------------------------------------------
 
 private fun episodeRoute(s: Series, e: Episode) = Route.PlayVod(
@@ -541,6 +966,15 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
     val meta by produceState(app.iptv.cachedMeta(series.id) ?: MediaMeta(), series.id, loaded) {
         value = app.iptv.cachedMeta(series.id) ?: app.iptv.mediaMeta(series.id)
     }
+    val knownTmdbId = remember(series.id) { app.top10.knownTmdbIdForSeries(series.id) }
+    val tmdb by produceState(
+        app.top10.cachedDetail("tv", cleanTitle, null, knownTmdbId),
+        series.id,
+        cleanTitle,
+        knownTmdbId,
+    ) {
+        if (value == null) value = app.top10.fetchDetail("tv", cleanTitle, null, knownTmdbId)
+    }
 
     val allEpisodes = loaded ?: emptyList()
     val seasons = allEpisodes.map { it.season }.distinct().sorted()
@@ -551,124 +985,214 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
     val episodes = allEpisodes.filter { it.season == season }
     val progress = prefs.resumeList().associateBy { it.key }
     val inWatchlist = prefs.isInWatchlist(series.id)
+    val isWatched = prefs.isWatched(series.id)
     val playFocus = remember { FocusRequester() }
     AutoFocus(playFocus, resumeTarget != null)
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        DarkBackdropFallback(cleanTitle, Modifier.fillMaxSize())
-        val backdrop = meta.backdrop ?: series.poster
-        if (!backdrop.isNullOrBlank()) {
-            AsyncImage(backdrop, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(
-                    0f to Color(0xF0000000),
-                    0.48f to Color(0xBA000000),
-                    0.85f to Color(0x2E000000),
-                    1f to Color.Transparent,
-                )
-            )
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0f to Color(0x40000000), 0.45f to Color.Transparent, 0.85f to Color(0xE8000000), 1f to Color.Black)
-            )
+    var trailerEnabled by remember { mutableStateOf(true) }
+    var trailerRequested by remember { mutableStateOf(false) }
+    var trailerPlaying by remember { mutableStateOf(false) }
+    var trailerMuted by remember { mutableStateOf(false) }
+    var detailTab by remember { mutableIntStateOf(0) } // 0 = Episodes, 1 = Creator and Cast, 2 = Trailer
+
+    val backdrop = tmdb?.backdrop?.ifBlank { null } ?: meta.backdrop ?: series.poster
+    val logoUrl = tmdb?.logo.orEmpty()
+    val trailerKey = if (trailerEnabled) tmdb?.trailerKey.orEmpty() else ""
+    val creator = tmdb?.director.orEmpty()
+    val synopsis = tmdb?.synopsis?.ifBlank { null } ?: meta.plot ?: when {
+        loaded == null -> "Loading episodes and details…"
+        allEpisodes.isEmpty() -> "No episodes available."
+        else -> "$cleanGroup · ${seasons.size} season${if (seasons.size == 1) "" else "s"}, ${allEpisodes.size} episodes."
+    }
+    val genres = tmdb?.genres?.ifBlank { null } ?: meta.genre?.replace(", ", " • ").orEmpty()
+    val releaseDate = tmdb?.releaseDate?.ifBlank { null } ?: meta.releaseDate.orEmpty()
+    val rating = tmdb?.rating?.ifBlank { null } ?: meta.rating.orEmpty()
+    val runtime = tmdb?.runtime.orEmpty()
+    val countries = tmdb?.countries.orEmpty()
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF060A12))) {
+        DetailBackdropWithAutoTrailer(
+            backdropUrl = backdrop,
+            seed = cleanTitle,
+            trailerKey = trailerKey,
+            trailerRequested = trailerRequested,
+            trailerMuted = trailerMuted,
+            onTrailerState = { trailerPlaying = it },
+            onTrailerEnded = { trailerRequested = false },
         )
 
-        Column(Modifier.fillMaxSize().padding(horizontal = 52.dp, vertical = 28.dp)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 56.dp, vertical = 28.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlassActionPill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { nav.back() }
                 Spacer(Modifier.weight(1f))
+                if (trailerPlaying) {
+                    GlassMetaPill(if (trailerMuted) "Trailer playing · Muted" else "Trailer playing", highlight = true)
+                    Spacer(Modifier.width(14.dp))
+                }
                 Text(clock(now), color = Color(0xCCFFFFFF), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(170.dp))
 
-            Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    cleanTitle.uppercase(),
-                    color = Color.White, fontSize = 46.sp, lineHeight = 48.sp,
-                    fontFamily = DisplayFont, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
+            Column(Modifier.widthIn(max = 650.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                NuvioDetailLogoOrTitle(cleanTitle, logoUrl)
 
-                // NexTV frosted metadata pills
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlassMetaPill("My library")
-                    meta.rating?.let { GlassMetaPill("★ $it", highlight = true) }
-                    meta.releaseDate?.let { GlassMetaPill(it) }
-                    if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
-                    if (allEpisodes.isNotEmpty()) {
-                        GlassMetaPill("${seasons.size}S · ${allEpisodes.size} eps")
-                    }
-                }
-
-                // NexTV frosted dark-glass synopsis box
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x6E121318))
-                        .border(1.dp, Color(0x2BFFFFFF), RoundedCornerShape(14.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        meta.plot ?: when {
-                            loaded == null -> "Loading episodes and details…"
-                            allEpisodes.isEmpty() -> "No episodes available."
-                            else -> "$cleanGroup · ${seasons.size} season${if (seasons.size == 1) "" else "s"}, ${allEpisodes.size} episodes."
-                        },
-                        color = Color(0xFFE4E7EF), fontSize = 13.5.sp, lineHeight = 20.sp,
-                        maxLines = 4, overflow = TextOverflow.Ellipsis,
-                    )
-                    meta.genre?.let {
-                        Text(it, color = Color(0xFF9EA5B8), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-
-                // NexTV frosted action buttons
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (resumeTarget != null) {
-                        val label = (if (lastUrl != null) "Resume" else "Season ${resumeTarget.season} episode ${resumeTarget.episode}")
-                        GlassActionPill(
+                        val label = if (lastUrl != null) "Resume · S${resumeTarget.season}E${resumeTarget.episode}" else "Play · S${resumeTarget.season}E${resumeTarget.episode}"
+                        NuvioPlayButton(
                             label = label,
                             modifier = Modifier.focusRequester(playFocus),
-                            icon = Icons.Filled.PlayArrow,
                         ) {
+                            trailerEnabled = false
                             nav.go(episodeRoute(series, resumeTarget))
                         }
                     }
-                    GlassActionPill(
-                        label = if (inWatchlist) "✓ In my watchlist" else "+ Add to my watchlist",
+                    NuvioCircleButton(
+                        active = inWatchlist,
                         modifier = if (resumeTarget == null) Modifier.focusRequester(playFocus) else Modifier,
+                        onClick = { prefs.toggleWatchlist(series.id) },
+                    ) { fg ->
+                        Icon(if (inWatchlist) Icons.Filled.Check else Icons.Filled.Add, null, tint = fg, modifier = Modifier.size(22.dp))
+                    }
+                    NuvioCircleButton(active = isWatched, onClick = { prefs.toggleWatched(series.id) }) { fg ->
+                        EyeGlyph(fg, slashed = !isWatched)
+                    }
+                    if (!tmdb?.trailerKey.isNullOrBlank()) {
+                        NuvioCircleButton(
+                            active = trailerPlaying,
+                            onClick = {
+                                if (!trailerEnabled || !trailerPlaying) {
+                                    trailerEnabled = true
+                                    trailerMuted = false
+                                    trailerRequested = true
+                                } else {
+                                    trailerMuted = !trailerMuted
+                                }
+                            },
+                        ) { fg ->
+                            TrailerGlyph(fg, playing = trailerPlaying, muted = trailerMuted)
+                        }
+                    }
+                }
+
+                if (creator.isNotBlank()) {
+                    Text(
+                        "Creator: $creator",
+                        color = Color(0xFFD6E4FF),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                Text(
+                    synopsis,
+                    color = Color(0xFFF0F4FA),
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val primaryMeta = listOf(genres, releaseDate).filter { it.isNotBlank() }.joinToString("  •  ")
+                    if (primaryMeta.isNotBlank()) {
+                        Text(primaryMeta, color = Color(0xFFD4DCEE), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                    if (rating.isNotBlank()) RatingPillBadge(rating)
+                }
+
+                val epInfo = if (allEpisodes.isNotEmpty()) "${seasons.size} Season${if (seasons.size == 1) "" else "s"} · ${allEpisodes.size} Episodes" else ""
+                val secondaryMeta = listOf(epInfo, runtime, countries).filter { it.isNotBlank() }.joinToString("  •  ")
+                if (secondaryMeta.isNotBlank() || quality.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        prefs.toggleWatchlist(series.id)
+                        if (secondaryMeta.isNotBlank()) {
+                            Text(secondaryMeta, color = Color(0xFFB4C0D8), fontSize = 12.5.sp)
+                        }
+                        if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
                     }
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(26.dp))
 
-            // Seasons + horizontal 16:9 episode strip
-            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(seasons, key = { it }) { s -> Chip("Season $s", s == season) { seasonPick = s } }
+            // Scrollable Nuvio lower tabs: Episodes | Creator and Cast | Trailer
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTabLabel("Episodes", selected = detailTab == 0) { detailTab = 0 }
+                Text("|", color = Color(0x55FFFFFF), fontSize = 18.sp)
+                SectionTabLabel("Creator and Cast", selected = detailTab == 1) { detailTab = 1 }
+                Text("|", color = Color(0x55FFFFFF), fontSize = 18.sp)
+                SectionTabLabel("Trailer", selected = detailTab == 2) { detailTab = 2 }
             }
-            Spacer(Modifier.height(10.dp))
-            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                itemsIndexed(episodes) { _, e ->
-                    val p = progress[episodeKey(series.id, e)] ?: progress["e:${e.url}"]
-                    val cleanEpTitle = DisplayNames.cleanTitle(e.title)
-                    WideCard(
-                        "E${e.episode} · $cleanEpTitle",
-                        if (p != null) "${((p.duration - p.position) / 60_000L).coerceAtLeast(0)} min left" else null,
-                        e.still ?: meta.backdrop ?: series.poster,
-                        p?.progress,
-                        width = 216.dp,
-                    ) { nav.go(episodeRoute(series, e)) }
+            Spacer(Modifier.height(14.dp))
+
+            when (detailTab) {
+                0 -> {
+                    LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(seasons, key = { it }) { s -> Chip("Season $s", s == season) { seasonPick = s } }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        itemsIndexed(episodes) { _, e ->
+                            val p = progress[episodeKey(series.id, e)] ?: progress["e:${e.url}"]
+                            val cleanEpTitle = DisplayNames.cleanTitle(e.title)
+                            WideCard(
+                                "E${e.episode} · $cleanEpTitle",
+                                if (p != null) "${((p.duration - p.position) / 60_000L).coerceAtLeast(0)} min left" else null,
+                                e.still ?: backdrop,
+                                p?.progress,
+                                width = 228.dp,
+                            ) {
+                                trailerEnabled = false
+                                nav.go(episodeRoute(series, e))
+                            }
+                        }
+                    }
+                }
+                1 -> CastCarousel(tmdb?.cast.orEmpty(), meta.cast)
+                else -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (tmdb?.trailerKey.isNullOrBlank()) {
+                            Text("No official trailer found on TMDB for this show.", color = Color(0x99D0D8E8), fontSize = 14.sp)
+                        } else {
+                            GlassActionPill(
+                                label = if (trailerPlaying) (if (trailerMuted) "Unmute trailer" else "Mute trailer") else "Play trailer now",
+                                icon = Icons.Filled.PlayArrow,
+                            ) {
+                                if (trailerPlaying) {
+                                    trailerMuted = !trailerMuted
+                                } else {
+                                    trailerEnabled = true
+                                    trailerMuted = false
+                                    trailerRequested = true
+                                }
+                            }
+                            if (trailerPlaying) {
+                                GlassActionPill("Stop trailer") {
+                                    trailerEnabled = false
+                                    trailerRequested = false
+                                }
+                            }
+                        }
+                    }
                 }
             }
+
+            Spacer(Modifier.height(36.dp))
         }
     }
 }

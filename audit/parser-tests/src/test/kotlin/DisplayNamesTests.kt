@@ -141,4 +141,38 @@ class DisplayNamesTests {
         assertEquals("June 2024", chart.series[0].releaseDate)
         assertEquals("https://image.tmdb.org/t/p/w1280/acolyte.jpg", chart.series[0].backdrop)
     }
+
+    @Test fun `NetflixTop10Parser parses rich TMDB detail JSON with cast and trailer`() {
+        val json = """
+            {
+              "ok": true,
+              "tmdbId": 1368337,
+              "title": "The Odyssey",
+              "synopsis": "After the Trojan War, Odysseus faces a dangerous voyage back to Ithaca.",
+              "director": "Christopher Nolan",
+              "genres": "Action • Adventure • Drama",
+              "releaseDate": "17 July 2026",
+              "rating": "8.4",
+              "runtime": "2h 53m",
+              "countries": "United Kingdom, United States",
+              "backdrop": "https://image.tmdb.org/t/p/w1280/odyssey.jpg",
+              "logo": "https://image.tmdb.org/t/p/w500/odyssey-logo.png",
+              "trailerKey": "dQw4w9WgXcQ",
+              "cast": [
+                { "name": "Matt Damon", "character": "Odysseus", "photo": "https://image.tmdb.org/t/p/w185/matt.jpg" },
+                { "name": "Tom Holland", "character": "Telemachus", "photo": "" }
+              ]
+            }
+        """.trimIndent()
+        val detail = NetflixTop10Parser.parseDetailJson(json)!!
+        assertEquals(1368337, detail.tmdbId)
+        assertEquals("Christopher Nolan", detail.director)
+        assertEquals("17 July 2026", detail.releaseDate)
+        assertEquals("8.4", detail.rating)
+        assertEquals("2h 53m", detail.runtime)
+        assertEquals("dQw4w9WgXcQ", detail.trailerKey)
+        assertEquals(2, detail.cast.size)
+        assertEquals("Matt Damon", detail.cast[0].name)
+        assertEquals("Tom Holland", detail.cast[1].name)
+    }
 }

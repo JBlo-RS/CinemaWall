@@ -10,6 +10,7 @@ import conciergeHandler from './api/concierge.js';
 import healthHandler from './api/health.js';
 import top10Handler from './api/top10.js';
 import tmdbHandler from './api/tmdb.js';
+import tmdbDetailHandler from './api/tmdb-detail.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -61,6 +62,13 @@ const server = http.createServer((req, res) => {
 
   if (urlPath === '/api/tmdb') {
     tmdbHandler(req, wrapRes(res));
+    return;
+  }
+
+  if (urlPath === '/api/tmdb-detail') {
+    const qs = new URL(req.url || '/', 'http://localhost').searchParams;
+    req.query = Object.fromEntries(qs.entries());
+    tmdbDetailHandler(req, wrapRes(res));
     return;
   }
 

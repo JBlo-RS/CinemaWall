@@ -3,6 +3,7 @@ package com.cinemawall.launcher.ui
 import android.view.KeyEvent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.cinemawall.launcher.data.AppEntry
 import kotlinx.coroutines.delay
@@ -91,8 +93,9 @@ fun Modifier.tvFocusable(
 ): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
-    val s by animateFloatAsState(if (focused) scale else 1f, label = "focusScale")
+    val s by animateFloatAsState(if (focused) scale else 1f, animationSpec = tween(150), label = "focusScale")
     this
+        .zIndex(if (focused) 2f else 0f)
         .onFocusChanged {
             focused = it.isFocused
             if (it.isFocused) onFocus()
@@ -107,7 +110,7 @@ fun Modifier.tvFocusable(
         }
         .graphicsLayer { scaleX = s; scaleY = s }
         .border(
-            width = if (focused && ring) 2.dp else 0.dp,
+            width = if (focused && ring) 2.5.dp else 0.dp,
             color = if (focused && ring) Color.White else Color.Transparent,
             shape = shape,
         )
@@ -120,7 +123,7 @@ fun Modifier.tvFocusable(
         )
 }
 
-val RowPad = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+val RowPad = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
 
 fun Modifier.bleed(): Modifier = this.layout { measurable, constraints ->
     val extra = 28.dp.roundToPx()

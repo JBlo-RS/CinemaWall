@@ -21,8 +21,33 @@ object NetflixTop10Parser {
         val year: String = "",
         val releaseDate: String = "",
         val rating: String = "",
+        val poster: String = "",
         val backdrop: String = "",
         val logo: String = "",
+        val tmdbId: Int = 0,
+    )
+
+    data class CastMember(
+        val name: String,
+        val character: String = "",
+        val photo: String = "",
+    )
+
+    data class TmdbDetail(
+        val tmdbId: Int = 0,
+        val title: String = "",
+        val synopsis: String = "",
+        val director: String = "",
+        val genres: String = "",
+        val releaseDate: String = "",
+        val rating: String = "",
+        val runtime: String = "",
+        val countries: String = "",
+        val backdrop: String = "",
+        val poster: String = "",
+        val logo: String = "",
+        val trailerKey: String = "",
+        val cast: List<CastMember> = emptyList(),
     )
 
     data class Chart(
@@ -90,8 +115,10 @@ object NetflixTop10Parser {
                         year = it.optString("year").trim(),
                         releaseDate = it.optString("releaseDate").trim(),
                         rating = it.optString("rating").trim(),
+                        poster = it.optString("poster").trim(),
                         backdrop = it.optString("backdrop").trim(),
                         logo = it.optString("logo").trim(),
+                        tmdbId = it.optInt("tmdbId", 0),
                     )
                 )
             }
@@ -120,8 +147,10 @@ object NetflixTop10Parser {
                         .put("year", e.year)
                         .put("releaseDate", e.releaseDate)
                         .put("rating", e.rating)
+                        .put("poster", e.poster)
                         .put("backdrop", e.backdrop)
                         .put("logo", e.logo)
+                        .put("tmdbId", e.tmdbId)
                 )
             }
             return arr
@@ -132,6 +161,48 @@ object NetflixTop10Parser {
             .put("series", encode(chart.series))
             .put("fetchedAt", chart.fetchedAt)
             .toString()
+    }
+
+    /** Parses the rich JSON returned by `/api/tmdb-detail`. */
+    fun parseDetailJson(json: String): TmdbDetail? = try {
+        val o = JSONObject(json)
+        if (!o.optBoolean("ok", true)) null
+        else {
+            val castArr = o.optJSONArray("cast")
+            val cast = ArrayList<CastMember>()
+            if (castArr != null) {
+                for (i in 0 until castArr.length()) {
+                    val c = castArr.optJSONObject(i) ?: continue
+                    val name = c.optString("name").trim()
+                    if (name.isEmpty()) continue
+                    cast.add(
+                        CastMember(
+                            name = name,
+                            character = c.optString("character").trim(),
+                            photo = c.optString("photo").trim(),
+                        )
+                    )
+                }
+            }
+            TmdbDetail(
+                tmdbId = o.optInt("tmdbId", 0),
+                title = o.optString("title").trim(),
+                synopsis = o.optString("synopsis").trim(),
+                director = o.optString("director").trim(),
+                genres = o.optString("genres").trim(),
+                releaseDate = o.optString("releaseDate").trim(),
+                rating = o.optString("rating").trim(),
+                runtime = o.optString("runtime").trim(),
+                countries = o.optString("countries").trim(),
+                backdrop = o.optString("backdrop").trim(),
+                poster = o.optString("poster").trim(),
+                logo = o.optString("logo").trim(),
+                trailerKey = o.optString("trailerKey").trim(),
+                cast = cast,
+            )
+        }
+    } catch (_: Exception) {
+        null
     }
 
     /** Direct HTML fallback parser for Netflix Tudum UK pages (works even without a Vercel server). */

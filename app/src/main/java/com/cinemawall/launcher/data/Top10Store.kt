@@ -1,6 +1,7 @@
 package com.cinemawall.launcher.data
 
 import android.content.Context
+import android.util.LruCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -13,11 +14,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 data class Top10FilmHit(val displayRank: Int, val entry: NetflixTop10Parser.Entry, val vod: Vod)
@@ -59,6 +62,57 @@ class Top10Store(
 
     private val _matched = MutableStateFlow(loadMatchedCache())
     val matched: StateFlow<MatchedHome> = _matched
+
+    private val detailCache = LruCache<String, NetflixTop10Parser.TmdbDetail>(48)
+
+    fun cachedDetail(type: String, title: String, year: String? = null, tmdbId: Int = 0): NetflixTop10Parser.TmdbDetail? =
+        detailCache.get(detailKey(type, title, year, tmdbId))
+
+    /** Fetches rich TMDB metadata (director, cast headshots, logo, rating, runtime, trailerKey) via Vercel `/api/tmdb-detail`. */
+    suspend fun fetchDetail(
+        type: String,
+        title: String,
+        year: String? = null,
+        tmdbId: Int = 0,
+    ): NetflixTop10Parser.TmdbDetail? {
+        val key = detailKey(type, title, year, tmdbId)
+        detailCache.get(key)?.let { return it }
+        val base = AiLogic.normalizeServerUrl(prefs.aiServerUrl)
+        if (base.isEmpty()) return null
+        val t = if (type == "tv") "tv" else "movie"
+        return withContext(Dispatchers.IO) {
+            try {
+                val qs = buildString {
+                    append("type=").append(t)
+                    if (tmdbId > 0) append("&id=").append(tmdbId)
+                    else {
+                        append("&title=").append(URLEncoder.encode(title.trim(), "UTF-8"))
+                        val y = year.orEmpty().filter { it.isDigit() }.take(4)
+                        if (y.length == 4) append("&year=").append(y)
+                    }
+                }
+                val req = Request.Builder().url("$base/api/tmdb-detail?$qs").get().build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext null
+                    val parsed = NetflixTop10Parser.parseDetailJson(resp.body?.string().orEmpty())
+                    if (parsed != null) detailCache.put(key, parsed)
+                    parsed
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    /** Finds a cached TMDB ID for a library movie/series if it appeared on Home charts. */
+    fun knownTmdbIdForMovie(vodId: String): Int =
+        _matched.value.movies.firstOrNull { it.vod.id == vodId }?.entry?.tmdbId ?: 0
+
+    fun knownTmdbIdForSeries(seriesId: String): Int =
+        _matched.value.series.firstOrNull { it.series.id == seriesId }?.entry?.tmdbId ?: 0
+
+    private fun detailKey(type: String, title: String, year: String?, tmdbId: Int): String =
+        if (tmdbId > 0) "$type:id:$tmdbId" else "$type:${title.trim().lowercase()}:${year.orEmpty().take(4)}"
 
     @Volatile private var loading = false
 
@@ -232,12 +286,14 @@ class Top10Store(
 
     private fun writeEntry(e: NetflixTop10Parser.Entry) = JSONObject()
         .put("rank", e.rank)
+        .put("tmdbId", e.tmdbId)
         .put("title", e.title)
         .put("searchTitle", e.searchTitle)
         .put("synopsis", e.synopsis)
         .put("year", e.year)
         .put("releaseDate", e.releaseDate)
         .put("rating", e.rating)
+        .put("poster", e.poster)
         .put("backdrop", e.backdrop)
         .put("logo", e.logo)
 
@@ -246,12 +302,14 @@ class Top10Store(
         if (title.isEmpty()) return null
         return NetflixTop10Parser.Entry(
             rank = it.optInt("rank", 1),
+            tmdbId = it.optInt("tmdbId", 0),
             title = title,
             searchTitle = it.optString("searchTitle").trim().ifEmpty { title },
             synopsis = it.optString("synopsis").trim(),
             year = it.optString("year").trim(),
             releaseDate = it.optString("releaseDate").trim(),
             rating = it.optString("rating").trim(),
+            poster = it.optString("poster").trim(),
             backdrop = it.optString("backdrop").trim(),
             logo = it.optString("logo").trim(),
         )

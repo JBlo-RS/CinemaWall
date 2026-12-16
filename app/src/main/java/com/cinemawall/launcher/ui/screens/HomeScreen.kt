@@ -55,7 +55,7 @@ import com.cinemawall.launcher.ui.GlassMetaPill
 import com.cinemawall.launcher.ui.LocalCw
 import com.cinemawall.launcher.ui.Navigator
 import com.cinemawall.launcher.ui.Pill
-import com.cinemawall.launcher.ui.RankedBackdropCard
+import com.cinemawall.launcher.ui.RankedPosterCard
 import com.cinemawall.launcher.ui.Route
 import com.cinemawall.launcher.ui.RowPad
 import com.cinemawall.launcher.ui.SectionTitle
@@ -296,10 +296,10 @@ fun HomeScreen(nav: Navigator) {
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
                                 itemsIndexed(topMovies, key = { _, hit -> "topm-" + hit.vod.id }) { i, hit ->
-                                    RankedBackdropCard(
+                                    RankedPosterCard(
                                         rank = hit.displayRank,
                                         title = hit.entry.searchTitle,
-                                        imageUrl = hit.entry.backdrop.ifBlank { hit.vod.poster },
+                                        posterUrl = hit.entry.poster.ifBlank { hit.vod.poster } ?: hit.entry.backdrop,
                                         modifier = (if (i == targetIdx) rowFocus else Modifier).rowFocusItem(topMoviesRF, i),
                                         onFocus = {
                                             nav.homeRow = 0
@@ -329,10 +329,10 @@ fun HomeScreen(nav: Navigator) {
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
                                 itemsIndexed(topSeries, key = { _, hit -> "tops-" + hit.series.id }) { i, hit ->
-                                    RankedBackdropCard(
+                                    RankedPosterCard(
                                         rank = hit.displayRank,
                                         title = hit.entry.searchTitle,
-                                        imageUrl = hit.entry.backdrop.ifBlank { hit.series.poster },
+                                        posterUrl = hit.entry.poster.ifBlank { hit.series.poster } ?: hit.entry.backdrop,
                                         modifier = (if (i == targetIdx) rowFocus else Modifier).rowFocusItem(topSeriesRF, i),
                                         onFocus = {
                                             nav.homeRow = 1

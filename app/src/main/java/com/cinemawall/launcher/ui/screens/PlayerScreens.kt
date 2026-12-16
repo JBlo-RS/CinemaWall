@@ -82,6 +82,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -95,6 +96,7 @@ import com.cinemawall.launcher.data.DisplayNames
 import com.cinemawall.launcher.data.Episode
 import com.cinemawall.launcher.data.IptvRepository
 import com.cinemawall.launcher.data.Prefs
+import com.cinemawall.launcher.data.TrailerStream
 import com.cinemawall.launcher.data.episodeKey
 import com.cinemawall.launcher.data.matches
 import com.cinemawall.launcher.ui.AutoFocus
@@ -332,6 +334,89 @@ fun LivePreview(url: String?, modifier: Modifier = Modifier, enabled: Boolean = 
                 this.player = player
                 isFocusable = false
                 visibility = View.VISIBLE
+            }
+        },
+        modifier = modifier,
+    )
+}
+
+/**
+ * Full-bleed Nuvio-style background trailer player with a tiny 6 MB buffer cap.
+ * Smoothly notifies [onReady] on first rendered frame and releases immediately on exit.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun TrailerBackgroundPlayer(
+    stream: TrailerStream,
+    muted: Boolean,
+    modifier: Modifier = Modifier,
+    onReady: (Boolean) -> Unit = {},
+    onEnded: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val player = remember(stream.videoUrl) { buildPlayer(context, audioFocus = false).apply { playWhenReady = true } }
+    val active = rememberInForeground()
+
+    LaunchedEffect(muted, player) {
+        player.volume = if (muted) 0f else 1f
+    }
+
+    LaunchedEffect(active, player) {
+        if (!active) player.pause() else player.play()
+    }
+
+    DisposableEffect(player, stream.videoUrl) {
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                onReady(true)
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    onReady(false)
+                    onEnded()
+                }
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                onReady(false)
+                onEnded()
+            }
+        }
+        player.addListener(listener)
+        val ua = stream.userAgent.ifBlank { IptvRepository.USER_AGENT }
+        val http = DefaultHttpDataSource.Factory()
+            .setUserAgent(ua)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(10_000)
+            .setReadTimeoutMs(15_000)
+        val factory = DefaultMediaSourceFactory(context).setDataSourceFactory(http)
+        if (!stream.audioUrl.isNullOrBlank()) {
+            val vSrc = factory.createMediaSource(MediaItem.fromUri(stream.videoUrl))
+            val aSrc = factory.createMediaSource(MediaItem.fromUri(stream.audioUrl))
+            player.setMediaSource(MergingMediaSource(vSrc, aSrc))
+        } else {
+            val item = MediaItem.Builder().setUri(stream.videoUrl).apply {
+                if (stream.isHls) setMimeType(MimeTypes.APPLICATION_M3U8)
+            }.build()
+            player.setMediaSource(factory.createMediaSource(item))
+        }
+        player.volume = if (muted) 0f else 1f
+        player.prepare()
+        onDispose {
+            onReady(false)
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    AndroidView(
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                this.player = player
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                isFocusable = false
+                descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
             }
         },
         modifier = modifier,

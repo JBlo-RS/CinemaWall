@@ -18,9 +18,14 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.cinemawall.launcher.data.Channel
 import com.cinemawall.launcher.data.DisplayNames
 import com.cinemawall.launcher.data.Programme
@@ -36,8 +42,61 @@ import com.cinemawall.launcher.data.Programme
 private val bottomFade = Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xEB000000))
 
 /**
+ * Nuvio-style big portrait poster tile with rank badge (#1..#10) that smoothly
+ * grows slightly larger than its neighbours when focused.
+ */
+@Composable
+fun RankedPosterCard(
+    rank: Int,
+    title: String,
+    posterUrl: String?,
+    modifier: Modifier = Modifier,
+    width: Dp = 158.dp,
+    onFocus: () -> Unit = {},
+    onClick: () -> Unit,
+) {
+    val cleanTitle = DisplayNames.cleanTitle(title)
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier.width(width).zIndex(if (focused) 2f else 0f),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(width * 1.48f)
+                .onFocusChanged { focused = it.isFocused }
+                .tvFocusable(RoundedCornerShape(14.dp), scale = 1.10f, onFocus = onFocus, onClick = onClick)
+                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(14.dp))
+        ) {
+            Artwork(posterUrl, cleanTitle, Modifier.fillMaxSize())
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(Color(0xD9070B14))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(7.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text("#$rank", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+            }
+        }
+        Text(
+            cleanTitle,
+            color = if (focused) Color.White else Color(0xFFC4CAD8),
+            fontSize = 13.sp,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+        )
+    }
+}
+
+/**
  * Signature NexTV 16:9 widescreen ranked card ("#1", "#2", "#3"...) with clean
- * centered caption underneath — matches NexTV's Top Picks row directly.
+ * centered caption underneath.
  */
 @Composable
 fun RankedBackdropCard(
@@ -194,18 +253,20 @@ fun PosterCard(
     poster: String?,
     badge: String?,
     modifier: Modifier = Modifier,
-    width: Dp = 138.dp,
+    width: Dp = 162.dp,
     showCaption: Boolean = true,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val cleanTitle = DisplayNames.cleanTitle(title)
     val quality = DisplayNames.qualityTag(title)
-    Column(modifier.width(width), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    var focused by remember { mutableStateOf(false) }
+    Column(modifier.width(width).zIndex(if (focused) 2f else 0f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
             Modifier.fillMaxWidth().height(width * 1.48f)
-                .tvFocusable(RoundedCornerShape(12.dp), scale = 1.045f, onFocus = onFocus, onClick = onClick)
-                .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(12.dp))
+                .onFocusChanged { focused = it.isFocused }
+                .tvFocusable(RoundedCornerShape(14.dp), scale = 1.10f, onFocus = onFocus, onClick = onClick)
+                .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(14.dp))
         ) {
             Artwork(poster, cleanTitle, Modifier.fillMaxSize())
             if (poster.isNullOrBlank()) {
@@ -230,8 +291,8 @@ fun PosterCard(
         }
         if (showCaption) {
             Text(
-                cleanTitle, color = Color(0xFFD0D4DE), fontSize = 12.sp,
-                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                cleanTitle, color = if (focused) Color.White else Color(0xFFC4CAD8), fontSize = 13.sp,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }

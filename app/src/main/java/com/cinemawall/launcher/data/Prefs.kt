@@ -71,6 +71,7 @@ class Prefs(context: Context) {
     private var hiddenRaw by stringPref("hidden", "")
     private var favouritesRaw by stringPref("favourites", "")
     private var watchlistRaw by stringPref("watchlist", "")
+    private var watchedRaw by stringPref("watched", "")
     private var resumeRaw by stringPref("resume", "[]")
     private var lastEpisodeRaw by stringPref("last_episode", "{}")
 
@@ -136,6 +137,36 @@ class Prefs(context: Context) {
         val l = watchlist.toMutableList()
         if (!l.remove(id)) l.add(0, id)
         watchlistRaw = l.take(40).joinToString("\n")
+    }
+
+    // ---------- watched markers ----------
+
+    val watched: Set<String>
+        get() = watchedRaw.split('\n').filter { it.isNotBlank() }.toSet()
+
+    fun isWatched(id: String): Boolean = watched.contains(id)
+
+    fun toggleWatched(id: String) {
+        val l = watchedRaw.split('\n').filter { it.isNotBlank() }.toMutableList()
+        if (!l.remove(id)) {
+            l.add(0, id)
+            clearResume(id)
+        }
+        watchedRaw = l.take(200).joinToString("\n")
+    }
+
+    fun clearResume(key: String) {
+        val list = resumeList().filter { it.key != key && it.seriesId != key }
+        val arr = JSONArray()
+        list.take(20).forEach {
+            arr.put(
+                JSONObject()
+                    .put("key", it.key).put("title", it.title).put("subtitle", it.subtitle)
+                    .put("art", it.art ?: "").put("url", it.url).put("pos", it.position)
+                    .put("dur", it.duration).put("series", it.seriesId ?: "").put("updated", it.updated)
+            )
+        }
+        resumeRaw = arr.toString()
     }
 
     // ---------- continue watching (films and episodes) ----------
