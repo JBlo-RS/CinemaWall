@@ -136,6 +136,8 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
     @Volatile private var activeCall: Call? = null
     /** When the guide in memory was read (0 = no guide). */
     @Volatile private var guideReadAt = 0L
+    /** True while full-screen Live TV or VOD playback is active; defers heavy background refreshes. */
+    @Volatile var playbackActive = false
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -178,7 +180,7 @@ class IptvRepository(context: Context, private val prefs: Prefs, private val sco
      * reads the saved guide again so "on now" never runs off its end.
      */
     fun refreshIfStale() {
-        if (job?.isActive == true || !prefs.hasSource) return
+        if (playbackActive || job?.isActive == true || !prefs.hasSource) return
         val now = System.currentTimeMillis()
         when {
             RefreshRules.isStale(now, prefs.lastRefresh) -> restart { load(downloadFirst = true) }

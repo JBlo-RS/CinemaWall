@@ -1,6 +1,7 @@
 package com.cinemawall.launcher.ui.screens
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -77,13 +78,16 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import coil.imageLoader
 import com.cinemawall.launcher.CinemaWallApp
 import com.cinemawall.launcher.R
 import com.cinemawall.launcher.data.Channel
@@ -130,7 +134,28 @@ fun buildPlayer(context: Context, audioFocus: Boolean = false): ExoPlayer {
     val renderers = DefaultRenderersFactory(context)
         .setEnableDecoderFallback(true)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+    // Keep ExoPlayer's Java-heap media buffer strictly bounded on Firesticks
+    // (Fire OS 6 has a tight heap where an unbounded 50s MKV buffer causes OOM/ANR).
+    val isOldAndroid = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+    val loadControl = if (audioFocus) {
+        DefaultLoadControl.Builder()
+            .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+            .setBufferDurationsMs(12_000, 22_000, 2_000, 4_000)
+            .setTargetBufferBytes(if (isOldAndroid) 24 * 1024 * 1024 else 32 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setBackBuffer(0, false)
+            .build()
+    } else {
+        DefaultLoadControl.Builder()
+            .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+            .setBufferDurationsMs(4_000, 8_000, 1_500, 2_500)
+            .setTargetBufferBytes(6 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setBackBuffer(0, false)
+            .build()
+    }
     val player = ExoPlayer.Builder(context, renderers)
+        .setLoadControl(loadControl)
         .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
         .setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
@@ -386,8 +411,11 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
         }
         player.addListener(engSelector)
         player.addListener(listener)
+        app.iptv.playbackActive = true
         app.remote.playerActive = true
+        try { context.imageLoader.memoryCache?.clear() } catch (_: Exception) {}
         onDispose {
+            app.iptv.playbackActive = false
             app.remote.playerActive = false
             app.remote.publishStatusNow()
             player.removeListener(engSelector)
@@ -896,7 +924,12 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
 
     val cleanTitle = remember(r.title) { DisplayNames.cleanTitle(r.title) }
     val url = remember(r) { app.iptv.currentVodUrl(r.key, r.url) }
-    val player = remember { buildPlayer(context, audioFocus = true).apply { playWhenReady = true } }
+    val player = remember {
+        buildPlayer(context, audioFocus = true).apply {
+            playWhenReady = true
+            setWakeMode(C.WAKE_MODE_NETWORK)
+        }
+    }
 
     var error by remember { mutableStateOf<String?>(null) }
     var retries by remember { mutableIntStateOf(0) }
@@ -946,6 +979,9 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
     }
 
     fun bumpControls() {
+        positionMs = player.currentPosition.coerceAtLeast(0L)
+        val d = player.duration
+        if (d != C.TIME_UNSET && d > 0) durationMs = d
         showControls = true
         controlsToken++
     }
@@ -995,11 +1031,14 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
         }
         player.addListener(engSelector)
         player.addListener(listener)
+        app.iptv.playbackActive = true
+        try { context.imageLoader.memoryCache?.clear() } catch (_: Exception) {}
         r.seriesId?.let { prefs.setLastEpisode(it, r.key) }
         val start = prefs.resumePosition(r.key).takeIf { it > 0 } ?: prefs.resumePosition("e:${r.url}")
         player.setMediaItem(mediaItemFor(url), start)
         player.prepare()
         onDispose {
+            app.iptv.playbackActive = false
             save()
             player.removeListener(engSelector)
             player.removeListener(listener)
@@ -1014,13 +1053,16 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
         player.prepare()
     }
 
-    // Live position ticker & periodic resume save
+    // Live position ticker (only recomposes UI while controls are visible) & periodic resume save
+    val controlsVisible by rememberUpdatedState(showControls)
     LaunchedEffect(Unit) {
         var ticks = 0
         while (true) {
-            positionMs = player.currentPosition.coerceAtLeast(0L)
-            val d = player.duration
-            if (d != C.TIME_UNSET && d > 0) durationMs = d
+            if (controlsVisible) {
+                positionMs = player.currentPosition.coerceAtLeast(0L)
+                val d = player.duration
+                if (d != C.TIME_UNSET && d > 0) durationMs = d
+            }
             ticks++
             if (ticks % 15 == 0 && player.isPlaying) save()
             delay(1_000)
