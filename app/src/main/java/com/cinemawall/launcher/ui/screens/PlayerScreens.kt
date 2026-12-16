@@ -81,6 +81,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.upstream.DefaultAllocator
@@ -129,8 +130,8 @@ fun buildPlayer(context: Context, audioFocus: Boolean = false): ExoPlayer {
     val http = DefaultHttpDataSource.Factory()
         .setUserAgent(IptvRepository.USER_AGENT)
         .setAllowCrossProtocolRedirects(true)
-        .setConnectTimeoutMs(15_000)
-        .setReadTimeoutMs(20_000)
+        .setConnectTimeoutMs(10_000)
+        .setReadTimeoutMs(12_000)
     // Hardware decoders (and Dolby passthrough to a TV/soundbar) come first;
     // the bundled FFmpeg audio decoder steps in for formats the device can't decode.
     val renderers = DefaultRenderersFactory(context)
@@ -354,7 +355,16 @@ fun TrailerBackgroundPlayer(
     onEnded: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val player = remember(stream.videoUrl) { buildPlayer(context, audioFocus = false).apply { playWhenReady = true } }
+    val player = remember(stream.videoUrl) {
+        buildPlayer(context, audioFocus = false).apply {
+            playWhenReady = true
+            val isOld = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setPreferredVideoMimeType(MimeTypes.VIDEO_H264)
+                .setMaxVideoSize(if (isOld) 1280 else 1920, if (isOld) 720 else 1080)
+                .build()
+        }
+    }
     val active = rememberInForeground()
 
     LaunchedEffect(muted, player) {
@@ -452,6 +462,9 @@ fun LivePlayerScreen(nav: Navigator, channelId: String) {
         buildPlayer(context, audioFocus = true).apply {
             playWhenReady = true
             setWakeMode(C.WAKE_MODE_NETWORK)
+            // Land seeks directly on the nearest keyframe so Fire OS 6's MediaTek H.264
+            // decoder never stalls decoding hundreds of inter-frames after a flush.
+            setSeekParameters(SeekParameters.PREVIOUS_SYNC)
         }
     }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1011,6 +1024,9 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
         buildPlayer(context, audioFocus = true).apply {
             playWhenReady = true
             setWakeMode(C.WAKE_MODE_NETWORK)
+            // Land seeks directly on the nearest keyframe so Fire OS 6's MediaTek H.264
+            // decoder never stalls decoding hundreds of inter-frames after a flush.
+            setSeekParameters(SeekParameters.PREVIOUS_SYNC)
         }
     }
 
@@ -1136,15 +1152,49 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
         player.prepare()
     }
 
-    // Live position ticker (only recomposes UI while controls are visible) & periodic resume save
+    fun reloadAtCurrentPos() {
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        error = null
+        retries = 0
+        player.stop()
+        player.setMediaItem(mediaItemFor(url), pos)
+        player.prepare()
+        player.play()
+        skipNotice = "Reloading…"
+        skipToken++
+    }
+
+    // Live position ticker (only recomposes UI while controls are visible),
+    // periodic resume save, AND frozen-picture watchdog (if audio plays while
+    // video frames stop rendering for >5s on Fire OS MediaTek, auto-recover).
     val controlsVisible by rememberUpdatedState(showControls)
     LaunchedEffect(Unit) {
         var ticks = 0
+        var lastPos = -1L
+        var lastRendered = -1
+        var frozenSeconds = 0
         while (true) {
+            val pos = player.currentPosition.coerceAtLeast(0L)
             if (controlsVisible) {
-                positionMs = player.currentPosition.coerceAtLeast(0L)
+                positionMs = pos
                 val d = player.duration
                 if (d != C.TIME_UNSET && d > 0) durationMs = d
+            }
+            if (player.isPlaying) {
+                val rendered = player.videoDecoderCounters?.renderedOutputBufferCount ?: -1
+                if (rendered >= 0 && lastRendered >= 0 && pos > lastPos + 400L && rendered == lastRendered) {
+                    frozenSeconds++
+                    if (frozenSeconds >= 5) {
+                        frozenSeconds = 0
+                        reloadAtCurrentPos()
+                    }
+                } else {
+                    frozenSeconds = 0
+                }
+                lastPos = pos
+                lastRendered = rendered
+            } else {
+                frozenSeconds = 0
             }
             ticks++
             if (ticks % 15 == 0 && player.isPlaying) save()
@@ -1338,6 +1388,10 @@ fun VodPlayerScreen(nav: Navigator, r: Route.PlayVod) {
                             refreshTracks()
                             openMenu = VodMenu.Subtitles
                         }
+                    }
+                    Pill("⟳ Reload") {
+                        reloadAtCurrentPos()
+                        showControls = false
                     }
                     nextEpisode?.let { (series, ep) ->
                         Spacer(Modifier.weight(1f))

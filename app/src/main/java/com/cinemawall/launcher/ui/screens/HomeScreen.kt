@@ -27,8 +27,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -53,6 +55,7 @@ import com.cinemawall.launcher.ui.DarkBackdropFallback
 import com.cinemawall.launcher.ui.DisplayFont
 import com.cinemawall.launcher.ui.GlassMetaPill
 import com.cinemawall.launcher.ui.LocalCw
+import com.cinemawall.launcher.ui.LocalUpdateBannerFocus
 import com.cinemawall.launcher.ui.Navigator
 import com.cinemawall.launcher.ui.Pill
 import com.cinemawall.launcher.ui.RankedPosterCard
@@ -109,6 +112,7 @@ private sealed interface HeroTarget {
     data class TopShow(val series: Series, val entry: NetflixTop10Parser.Entry) : HeroTarget
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun HomeScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
@@ -282,11 +286,18 @@ fun HomeScreen(nav: Navigator) {
                 ) {
                     var focusGiven = false
                     fun takeFocus(): Modifier = if (!focusGiven) { focusGiven = true; Modifier.focusRequester(firstFocus) } else Modifier
+                    val bannerFocus = LocalUpdateBannerFocus.current
+                    var topRowUpBound = false
+                    fun topRowUpTarget(): FocusRequester? = if (!topRowUpBound) {
+                        topRowUpBound = true
+                        bannerFocus ?: FocusRequester.Cancel
+                    } else null
 
                     if (topMovies.isNotEmpty()) {
                         val giveHere = restoreRow == 0
                         val targetIdx = if (giveHere) restoreMovieIdx else 0
                         val rowFocus = if (giveHere || restoreRow == -1) takeFocus() else Modifier
+                        val upTarget = topRowUpTarget()
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SectionTitle(if (isTmdb) "TMDB's top movies of the week" else "Netflix UK · Top 10 movies")
                             LazyRow(
@@ -302,6 +313,7 @@ fun HomeScreen(nav: Navigator) {
                                         posterUrl = hit.entry.poster.ifBlank { hit.vod.poster } ?: hit.entry.backdrop,
                                         backdropUrl = hit.entry.backdrop.ifBlank { null },
                                         modifier = (if (i == targetIdx) rowFocus else Modifier).rowFocusItem(topMoviesRF, i),
+                                        upTarget = upTarget,
                                         onFocus = {
                                             nav.homeRow = 0
                                             nav.homeIndex = i
@@ -321,6 +333,7 @@ fun HomeScreen(nav: Navigator) {
                         val giveHere = restoreRow == 1 || !focusGiven
                         val targetIdx = if (restoreRow == 1) restoreSeriesIdx else 0
                         val rowFocus = if (giveHere) takeFocus() else Modifier
+                        val upTarget = topRowUpTarget()
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SectionTitle(if (isTmdb) "TMDB's top TV shows of the week" else "Netflix UK · Top 10 TV shows")
                             LazyRow(
@@ -336,6 +349,7 @@ fun HomeScreen(nav: Navigator) {
                                         posterUrl = hit.entry.poster.ifBlank { hit.series.poster } ?: hit.entry.backdrop,
                                         backdropUrl = hit.entry.backdrop.ifBlank { null },
                                         modifier = (if (i == targetIdx) rowFocus else Modifier).rowFocusItem(topSeriesRF, i),
+                                        upTarget = upTarget,
                                         onFocus = {
                                             nav.homeRow = 1
                                             nav.homeIndex = i

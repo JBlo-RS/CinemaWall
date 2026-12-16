@@ -30,9 +30,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -129,6 +132,8 @@ class Navigator {
     }
 }
 
+val LocalUpdateBannerFocus = staticCompositionLocalOf<FocusRequester?> { null }
+
 @Composable
 fun CinemaWallRoot(nav: Navigator) {
     val app = CinemaWallApp.instance
@@ -138,12 +143,20 @@ fun CinemaWallRoot(nav: Navigator) {
     // Lay everything out on a 1280-wide grid (the size the designs were drawn at)
     // and scale it to whatever TV the stick is plugged into.
     val density = Density(base.density * conf.screenWidthDp / 1280f, 1f)
+    val update by app.updater.state.collectAsState()
+    val r = nav.current
+    val showBanner = update.available && !update.dismissed &&
+        r !is Route.PlayLive && r !is Route.PlayVod
+    val bannerFocus = remember { FocusRequester() }
 
-    CompositionLocalProvider(LocalDensity provides density, LocalCw provides theme) {
+    CompositionLocalProvider(
+        LocalDensity provides density,
+        LocalCw provides theme,
+        LocalUpdateBannerFocus provides (if (showBanner) bannerFocus else null),
+    ) {
         Box(Modifier.fillMaxSize().background(theme.base)) {
             // A launcher never closes on Back; it just steps back to Home.
             BackHandler { nav.back() }
-            val r = nav.current
             key(r) {
                 when (r) {
                     Route.Home -> HomeScreen(nav)
@@ -162,13 +175,11 @@ fun CinemaWallRoot(nav: Navigator) {
             }
 
             // Nuvio-style in-app GitHub update banner (never interrupts full-screen video playback)
-            val update by app.updater.state.collectAsState()
-            val showBanner = update.available && !update.dismissed &&
-                r !is Route.PlayLive && r !is Route.PlayVod
             if (showBanner) {
                 val ctx = LocalContext.current
                 UpdateTopBanner(
                     state = update,
+                    actionFocus = bannerFocus,
                     modifier = Modifier.align(Alignment.TopCenter),
                     onInstall = { app.updater.installReadyApk(ctx) },
                     onRetry = { app.updater.checkForUpdates(manual = true) },
@@ -182,6 +193,7 @@ fun CinemaWallRoot(nav: Navigator) {
 @Composable
 private fun UpdateTopBanner(
     state: UpdateState,
+    actionFocus: FocusRequester,
     modifier: Modifier = Modifier,
     onInstall: () -> Unit,
     onRetry: () -> Unit,
@@ -224,6 +236,7 @@ private fun UpdateTopBanner(
             var focused by remember { mutableStateOf(false) }
             Box(
                 Modifier
+                    .focusRequester(actionFocus)
                     .onFocusChanged { focused = it.isFocused }
                     .tvFocusable(RoundedCornerShape(50), scale = 1.07f, ring = false, onClick = onInstall)
                     .background(if (focused) Color.White else Color(0xFF6BA6FF))
@@ -234,12 +247,13 @@ private fun UpdateTopBanner(
                 Text("Install", color = Color(0xFF071122), fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
         } else if (state.error != null) {
-            Pill("Retry", onClick = onRetry)
+            Pill("Retry", modifier = Modifier.focusRequester(actionFocus), onClick = onRetry)
         }
 
         var closeFocused by remember { mutableStateOf(false) }
         Box(
             Modifier
+                .then(if (state.readyFile == null && state.error == null) Modifier.focusRequester(actionFocus) else Modifier)
                 .size(38.dp)
                 .onFocusChanged { closeFocused = it.isFocused }
                 .tvFocusable(CircleShape, scale = 1.08f, ring = false, onClick = onDismiss)

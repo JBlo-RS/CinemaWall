@@ -699,6 +699,7 @@ private fun AppsSettings() {
         Pill("Show all") { prefs.setHiddenApps(emptySet()) }
         Pill("Hide all") { prefs.setHiddenApps(apps.map { it.packageName }) }
         Pill("Open Fire TV settings") { app.apps.openSystemSettings() }
+        Pill("Manage Fire TV apps") { app.apps.openFireTvAppsSettings() }
     }
     if (apps.isEmpty()) {
         Text("No apps found yet.", color = cw.muted, fontSize = 15.sp)
@@ -744,7 +745,8 @@ private fun AboutSettings() {
             Pill(if (update.checkingNow || update.downloading) "Checking…" else "Check for updates") {
                 app.updater.checkForUpdates(manual = true)
             }
-            Pill("Open Fire TV settings") { app.apps.openSystemSettings() }
+            Pill("Fire TV settings") { app.apps.openSystemSettings() }
+            Pill("Manage apps") { app.apps.openFireTvAppsSettings() }
         }
     }
 

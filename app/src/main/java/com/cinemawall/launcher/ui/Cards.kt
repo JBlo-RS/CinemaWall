@@ -27,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,6 +58,7 @@ fun RankedPosterCard(
     backdropUrl: String? = null,
     modifier: Modifier = Modifier,
     width: Dp = 154.dp,
+    upTarget: FocusRequester? = null,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -77,6 +80,7 @@ fun RankedPosterCard(
             Modifier
                 .fillMaxWidth()
                 .height(cardHeight)
+                .focusProperties { if (upTarget != null) up = upTarget }
                 .onFocusChanged { focused = it.isFocused }
                 .tvFocusable(RoundedCornerShape(14.dp), scale = 1.0f, ring = true, onFocus = onFocus, onClick = onClick)
                 .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(14.dp))

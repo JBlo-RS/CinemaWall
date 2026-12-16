@@ -182,13 +182,8 @@ object YouTubeTrailerExtractor {
                 if (status != "OK") return null
                 val sd = root.optJSONObject("streamingData") ?: return null
 
-                // 1. Prefer HLS manifest (single URL with video + audio, smooth on Fire OS)
-                val hls = sd.optString("hlsManifestUrl").trim()
-                if (hls.startsWith("http")) {
-                    return TrailerStream(videoUrl = hls, isHls = true, userAgent = spec.userAgent)
-                }
-
-                // 2. Fallback: adaptive H.264 video (<=720p on Fire OS 6, <=1080p on newer) + AAC audio
+                // 1. Prefer adaptive H.264/AVC (<=720p on Fire OS 6, <=1080p on newer) + AAC audio.
+                //    This avoids MediaTek Fire OS VP9 decoder crashes (err 0x80001005) on YouTube HLS manifests.
                 val maxH = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) 720 else 1080
                 val adaptive = sd.optJSONArray("adaptiveFormats")
                 val vUrl = pickBestAdaptiveVideo(adaptive, maxH)
@@ -197,10 +192,16 @@ object YouTubeTrailerExtractor {
                     return TrailerStream(videoUrl = vUrl, audioUrl = aUrl, isHls = false, userAgent = spec.userAgent)
                 }
 
-                // 3. Fallback: progressive MP4 (video + audio muxed)
+                // 2. Fallback: progressive MP4 (H.264 video + audio muxed)
                 val prog = pickBestProgressive(sd.optJSONArray("formats"))
                 if (prog != null) {
                     return TrailerStream(videoUrl = prog, isHls = false, userAgent = spec.userAgent)
+                }
+
+                // 3. Final fallback: HLS manifest
+                val hls = sd.optString("hlsManifestUrl").trim()
+                if (hls.startsWith("http")) {
+                    return TrailerStream(videoUrl = hls, isHls = true, userAgent = spec.userAgent)
                 }
                 null
             }

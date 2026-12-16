@@ -85,14 +85,21 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     fun openSystemSettings() {
         HomeButtonService.inSystemSettings = true
         val pm = context.packageManager
-        val candidates = listOfNotNull(
-            Intent(Intent.ACTION_MAIN).setClassName("com.amazon.tv.settings.v2", "com.amazon.tv.settings.v2.tv.MainActivity"),
-            pm.getLaunchIntentForPackage("com.amazon.tv.settings.v2"),
-            pm.getLaunchIntentForPackage("com.amazon.tv.settings"),
-            Intent(Intent.ACTION_MAIN).setClassName("com.amazon.tv.launcher", "com.amazon.tv.launcher.ui.SettingsActivity"),
-            Intent(Settings.ACTION_SETTINGS),
-            Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS),
-        )
+        // On Fire TV, ACTION_SETTINGS resolves to com.amazon.tv.launcher.ui.SettingsActivity,
+        // which bounces CATEGORY_HOME right back to Cinema Wall when it is the default launcher.
+        // Launch standalone Fire TV settings screens directly instead.
+        val candidates = ArrayList<Intent>()
+        candidates += Intent(Intent.ACTION_MAIN).setClassName("com.amazon.tv.settings.v2", "com.amazon.tv.settings.v2.tv.device.DeviceActivity")
+        candidates += Intent(Intent.ACTION_MAIN).setClassName("com.amazon.tv.settings.v2", "com.amazon.tv.settings.v2.hud.HudActivity")
+        candidates += Intent(Intent.ACTION_MAIN).setClassName("com.amazon.tv.settings.v2", "com.amazon.tv.settings.v2.tv.applications.ApplicationsActivity")
+        val stdSettings = Intent(Settings.ACTION_SETTINGS)
+        val resolvedPkg = try { pm.resolveActivity(stdSettings, 0)?.activityInfo?.packageName } catch (_: Exception) { null }
+        if (resolvedPkg != null && resolvedPkg !in HomeButtonService.AMAZON_HOME) {
+            candidates += stdSettings
+        }
+        candidates += Intent(Intent.ACTION_MAIN).setClassName("com.android.settings", "com.android.settings.Settings")
+        candidates += Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
+
         for (raw in candidates) {
             val i = Intent(raw).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
@@ -102,6 +109,22 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
             }
         }
         HomeButtonService.inSystemSettings = false
+    }
+
+    fun openFireTvAppsSettings() {
+        HomeButtonService.inSystemSettings = true
+        val candidates = listOf(
+            Intent(Intent.ACTION_MAIN).setClassName("com.amazon.tv.settings.v2", "com.amazon.tv.settings.v2.tv.applications.ApplicationsActivity"),
+            Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS),
+        )
+        for (raw in candidates) {
+            try {
+                context.startActivity(Intent(raw).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (_: Exception) {
+            }
+        }
+        openSystemSettings()
     }
 
     fun isInstalled(pkg: String): Boolean = try {
