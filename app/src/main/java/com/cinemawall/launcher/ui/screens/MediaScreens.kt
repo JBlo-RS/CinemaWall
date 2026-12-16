@@ -1,5 +1,11 @@
 package com.cinemawall.launcher.ui.screens
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.input.key.type
@@ -165,10 +171,25 @@ fun MoviesScreen(nav: Navigator) {
             else -> app.iptv.library.movies(null)
         }
     }
-    var focusedIdx by remember { mutableIntStateOf(0) }
+    // Back from a film lands on the poster you opened, not the top of the list.
+    val restoreIdx = remember(group) {
+        nav.movieSpot?.takeIf { it.first == group }?.second?.coerceIn(0, (shown.size - 1).coerceAtLeast(0)) ?: 0
+    }
+    var focusedIdx by remember(group) { mutableIntStateOf(restoreIdx) }
+    var focusTarget by remember(group) { mutableIntStateOf(restoreIdx) }
+    var refocus by remember { mutableIntStateOf(0) }
+    val gridState = remember(group) { LazyGridState(restoreIdx - restoreIdx % 6) }
     val featured = shown[focusedIdx] ?: shown[0]
     val first = remember { FocusRequester() }
-    AutoFocus(first, group)
+    AutoFocus(first, group to refocus)
+
+    // ◀ from the first poster of any row opens the genres list (like Live TV's groups).
+    var showGroups by remember { mutableStateOf(false) }
+    BackHandler(enabled = showGroups) {
+        showGroups = false
+        focusTarget = focusedIdx
+        refocus++
+    }
 
     val featId = featured?.id
     val featMeta by produceState<MediaMeta?>(featId?.let { app.iptv.cachedMeta(it) }, featId) {
@@ -253,19 +274,50 @@ fun MoviesScreen(nav: Navigator) {
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                         contentPadding = RowPad,
+                        state = gridState,
                         modifier = Modifier.weight(1f).bleed(),
                     ) {
                         items(shown.size) { i ->
                             val m = shown[i] ?: return@items
                             PosterCard(
                                 m.title, m.poster, m.year,
-                                modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                                modifier = (if (i == focusTarget) Modifier.focusRequester(first) else Modifier)
+                                    .onPreviewKeyEvent { e ->
+                                        if (i % 6 == 0 && e.type == KeyEventType.KeyDown &&
+                                            e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+                                        ) {
+                                            showGroups = true
+                                            true
+                                        } else false
+                                    },
                                 width = 166.dp,
-                                onFocus = { focusedIdx = i },
+                                onFocus = {
+                                    focusedIdx = i
+                                    nav.movieSpot = group to i
+                                },
                             ) { nav.go(Route.MovieDetail(m.id)) }
                         }
                     }
                 }
+            }
+
+            if (showGroups) {
+                VodGroupsDrawer(
+                    title = "Movie genres",
+                    groups = groups,
+                    currentGroup = group,
+                    onPick = { g ->
+                        showGroups = false
+                        if (g == group) {
+                            focusTarget = focusedIdx
+                            refocus++
+                        } else {
+                            group = g
+                            nav.movieGroup = g
+                        }
+                    },
+                    onLeave = { showGroups = false },
+                )
             }
         }
     }
@@ -301,10 +353,25 @@ fun SeriesScreen(nav: Navigator) {
             else -> app.iptv.library.series(null)
         }
     }
-    var focusedIdx by remember { mutableIntStateOf(0) }
+    // Back from a series lands on the poster you opened, not the top of the list.
+    val restoreIdx = remember(group) {
+        nav.seriesSpot?.takeIf { it.first == group }?.second?.coerceIn(0, (shown.size - 1).coerceAtLeast(0)) ?: 0
+    }
+    var focusedIdx by remember(group) { mutableIntStateOf(restoreIdx) }
+    var focusTarget by remember(group) { mutableIntStateOf(restoreIdx) }
+    var refocus by remember { mutableIntStateOf(0) }
+    val gridState = remember(group) { LazyGridState(restoreIdx - restoreIdx % 6) }
     val featured = shown[focusedIdx] ?: shown[0]
     val first = remember { FocusRequester() }
-    AutoFocus(first, group)
+    AutoFocus(first, group to refocus)
+
+    // ◀ from the first poster of any row opens the genres list (like Live TV's groups).
+    var showGroups by remember { mutableStateOf(false) }
+    BackHandler(enabled = showGroups) {
+        showGroups = false
+        focusTarget = focusedIdx
+        refocus++
+    }
 
     val featId = featured?.id
     val featMeta by produceState<MediaMeta?>(featId?.let { app.iptv.cachedMeta(it) }, featId) {
@@ -388,20 +455,131 @@ fun SeriesScreen(nav: Navigator) {
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                         contentPadding = RowPad,
+                        state = gridState,
                         modifier = Modifier.weight(1f).bleed(),
                     ) {
                         items(shown.size) { i ->
                             val s = shown[i] ?: return@items
                             PosterCard(
                                 s.title, s.poster, if (s.episodeCount == 0) null else "${s.episodeCount} eps",
-                                modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                                modifier = (if (i == focusTarget) Modifier.focusRequester(first) else Modifier)
+                                    .onPreviewKeyEvent { e ->
+                                        if (i % 6 == 0 && e.type == KeyEventType.KeyDown &&
+                                            e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+                                        ) {
+                                            showGroups = true
+                                            true
+                                        } else false
+                                    },
                                 width = 166.dp,
-                                onFocus = { focusedIdx = i },
+                                onFocus = {
+                                    focusedIdx = i
+                                    nav.seriesSpot = group to i
+                                },
                             ) { nav.go(Route.SeriesDetail(s.id)) }
                         }
                     }
                 }
             }
+
+            if (showGroups) {
+                VodGroupsDrawer(
+                    title = "Series genres",
+                    groups = groups,
+                    currentGroup = group,
+                    onPick = { g ->
+                        showGroups = false
+                        if (g == group) {
+                            focusTarget = focusedIdx
+                            refocus++
+                        } else {
+                            group = g
+                            nav.seriesGroup = g
+                        }
+                    },
+                    onLeave = { showGroups = false },
+                )
+            }
+        }
+    }
+}
+
+/** Genres list that slides over Movies / Series, opened with ◀ from the first poster of a row. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+private fun VodGroupsDrawer(
+    title: String,
+    groups: List<String>,
+    currentGroup: String,
+    onPick: (String) -> Unit,
+    onLeave: () -> Unit,
+) {
+    val activeIdx = groups.indexOf(currentGroup).coerceAtLeast(0)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (activeIdx - 2).coerceAtLeast(0))
+    val first = remember { FocusRequester() }
+    AutoFocus(first)
+    var hadFocus by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().background(Color(0x99000000))) {
+        Column(
+            Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 76.dp, top = 24.dp, bottom = 24.dp)
+                .width(370.dp)
+                .fillMaxHeight()
+                // ◀ again moves on to the side menu (closing this); other directions stay here.
+                .onFocusChanged { if (it.hasFocus) hadFocus = true else if (hadFocus) onLeave() }
+                .focusProperties {
+                    exit = { dir -> if (dir == FocusDirection.Left) FocusRequester.Default else FocusRequester.Cancel }
+                }
+                .focusGroup()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xF2101118))
+                .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(20.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(title.uppercase(), color = Color(0xFF9EA5B8), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                itemsIndexed(groups, key = { _, g -> g }) { i, g ->
+                    val selected = g == currentGroup
+                    var focused by remember { mutableStateOf(false) }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .then(if (i == activeIdx) Modifier.focusRequester(first) else Modifier)
+                            .onFocusChanged { focused = it.isFocused }
+                            .tvFocusable(RoundedCornerShape(10.dp), scale = 1.02f, ring = false) { onPick(g) }
+                            .background(
+                                when {
+                                    focused -> Color.White
+                                    selected -> Color(0x2BFFFFFF)
+                                    else -> Color(0xFF191B24)
+                                }
+                            )
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            DisplayNames.cleanGroup(g),
+                            color = if (focused) Color.Black else Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        if (selected) {
+                            Text("✓", color = if (focused) Color.Black else LocalCw.current.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            Text("Press Back to close  ·  ◀ from the first poster of a row to reopen", color = Color(0xFF7D8496), fontSize = 11.sp)
         }
     }
 }

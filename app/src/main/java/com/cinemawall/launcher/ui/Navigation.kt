@@ -117,6 +117,10 @@ class Navigator {
     var movieGroup: String? = null
     var seriesGroup: String? = null
 
+    /** Last focused poster on Movies / Series (group to position), so Back returns to it. */
+    var movieSpot: Pair<String, Int>? = null
+    var seriesSpot: Pair<String, Int>? = null
+
     /** Last focused row & item on Home (0 = TMDB Movies, 1 = TMDB TV) so Back returns right where you left off. */
     var homeRow: Int = 0
     var homeIndex: Int = 0
