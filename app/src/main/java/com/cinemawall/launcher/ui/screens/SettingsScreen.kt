@@ -59,6 +59,7 @@ import com.cinemawall.launcher.data.AiLogic
 import com.cinemawall.launcher.data.ChannelFilter
 import com.cinemawall.launcher.data.PhoneSetupServer
 import com.cinemawall.launcher.data.RemoteControl
+import com.cinemawall.launcher.data.YouTubeTrailerExtractor
 import com.cinemawall.launcher.service.HomeButtonService
 import com.cinemawall.launcher.ui.AutoFocus
 import com.cinemawall.launcher.ui.Chip
@@ -757,6 +758,18 @@ private fun AboutSettings() {
                 "≡ Menu on an app: pin, move or hide it\n" +
                 "While watching live: ▲▼ change channel, OK channel list, ◀▶ show what's on",
             color = cw.text2, fontSize = 15.sp, lineHeight = 22.sp,
+        )
+    }
+
+    Card {
+        Text("Last trailer attempt", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "What happened the last time a trailer tried to load. Take a photo of this if trailers don't play.",
+            color = cw.text2, fontSize = 14.sp,
+        )
+        Text(
+            YouTubeTrailerExtractor.lastReport.lines().take(24).joinToString("\n"),
+            color = cw.text2, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp,
         )
     }
 

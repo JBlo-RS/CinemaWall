@@ -98,6 +98,8 @@ import com.cinemawall.launcher.data.Episode
 import com.cinemawall.launcher.data.IptvRepository
 import com.cinemawall.launcher.data.Prefs
 import com.cinemawall.launcher.data.TrailerStream
+import com.cinemawall.launcher.data.YouTubeChunkedDataSource
+import com.cinemawall.launcher.data.YouTubeTrailerExtractor
 import com.cinemawall.launcher.data.episodeKey
 import com.cinemawall.launcher.data.matches
 import com.cinemawall.launcher.ui.AutoFocus
@@ -353,6 +355,7 @@ fun TrailerBackgroundPlayer(
     modifier: Modifier = Modifier,
     onReady: (Boolean) -> Unit = {},
     onEnded: () -> Unit = {},
+    onFailed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val player = remember(stream.videoUrl) {
@@ -387,7 +390,9 @@ fun TrailerBackgroundPlayer(
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
+                YouTubeTrailerExtractor.note("Player stopped: ${error.errorCodeName}" + (error.cause?.message?.let { " ($it)" } ?: ""))
                 onReady(false)
+                onFailed()
                 onEnded()
             }
         }
@@ -398,7 +403,8 @@ fun TrailerBackgroundPlayer(
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(10_000)
             .setReadTimeoutMs(15_000)
-        val factory = DefaultMediaSourceFactory(context).setDataSourceFactory(http)
+        // YouTube files are fetched in 10 MB pieces; whole-file requests get throttled or cut off.
+        val factory = DefaultMediaSourceFactory(context).setDataSourceFactory(YouTubeChunkedDataSource.Factory(http))
         if (!stream.audioUrl.isNullOrBlank()) {
             val vSrc = factory.createMediaSource(MediaItem.fromUri(stream.videoUrl))
             val aSrc = factory.createMediaSource(MediaItem.fromUri(stream.audioUrl))

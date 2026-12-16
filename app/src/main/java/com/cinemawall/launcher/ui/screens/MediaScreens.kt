@@ -637,6 +637,13 @@ private fun DetailBackdropWithAutoTrailer(
 ) {
     var stream by remember(trailerKey) { mutableStateOf<TrailerStream?>(null) }
     var videoReady by remember(trailerKey) { mutableStateOf(false) }
+    var failNote by remember(trailerKey) { mutableStateOf(false) }
+    LaunchedEffect(failNote) {
+        if (failNote) {
+            delay(6_000)
+            failNote = false
+        }
+    }
 
     // Auto-start trailer after idling 4 seconds on the detail screen (or immediately if user clicked Trailer)
     LaunchedEffect(trailerKey, trailerRequested) {
@@ -651,7 +658,10 @@ private fun DetailBackdropWithAutoTrailer(
         }
         val resolved = YouTubeTrailerExtractor.resolve(trailerKey)
         stream = resolved
-        if (resolved == null) onTrailerState(false)
+        if (resolved == null) {
+            onTrailerState(false)
+            failNote = true
+        }
     }
 
     val backdropAlpha by animateFloatAsState(
@@ -677,6 +687,7 @@ private fun DetailBackdropWithAutoTrailer(
                     onTrailerState(false)
                     onTrailerEnded()
                 },
+                onFailed = { failNote = true },
             )
         }
 
@@ -708,6 +719,20 @@ private fun DetailBackdropWithAutoTrailer(
                 )
             )
         )
+
+        // Say so when a trailer can't play, instead of silently showing nothing.
+        if (failNote) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 32.dp)
+                    .clip(RoundedCornerShape(50)).background(Color(0xCC0E1626))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    "Trailer unavailable · details in Settings › About",
+                    color = Color(0xFFD0D8E8), fontSize = 13.sp,
+                )
+            }
+        }
     }
 }
 

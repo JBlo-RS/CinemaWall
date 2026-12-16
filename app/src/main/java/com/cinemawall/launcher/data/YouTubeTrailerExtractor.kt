@@ -22,9 +22,13 @@ data class TrailerStream(
 )
 
 /**
- * Lightweight zero-dependency YouTube trailer stream extractor (modeled on
- * NuvioTV's InnerTube approach) that turns a TMDB YouTube video ID into a
- * direct HLS or MP4 stream playable inside ExoPlayer on Firesticks.
+ * Turns a TMDB YouTube video ID into a stream ExoPlayer can play on a Firestick.
+ *
+ * It asks YouTube's player API as three different apps, collects every
+ * H.264/AAC file and HLS stream they offer, then checks links actually
+ * download before using them (trying YouTube's backup servers too). Order:
+ * separate video + audio files, then HLS, then a single combined file.
+ * Each attempt is written to [lastReport] (shown in Settings › About).
  */
 object YouTubeTrailerExtractor {
 
@@ -47,15 +51,17 @@ object YouTubeTrailerExtractor {
     @Volatile private var configFetchedAt: Long = 0L
 
     private data class ClientSpec(
+        val name: String,
         val id: String,
         val version: String,
         val userAgent: String,
         val clientJson: JSONObject,
     )
 
-    // VISIONOS first: reliably returns a direct HLS master playlist (video + audio together).
+    // Asked in this order; when several offer the same quality, the earlier one wins.
     private val clients = listOf(
         ClientSpec(
+            name = "visionOS",
             id = "101",
             version = "1.02",
             userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
@@ -70,6 +76,7 @@ object YouTubeTrailerExtractor {
                 .put("gl", "US"),
         ),
         ClientSpec(
+            name = "iPhone",
             id = "5",
             version = "20.10.1",
             userAgent = "com.google.ios.youtube/20.10.1 (iPhone16,2; U; CPU iOS 17_4 like Mac OS X)",
@@ -85,6 +92,7 @@ object YouTubeTrailerExtractor {
                 .put("gl", "US"),
         ),
         ClientSpec(
+            name = "Android",
             id = "3",
             version = "20.10.35",
             userAgent = "com.google.android.youtube/20.10.35 (Linux; U; Android 14; en_US) gzip",
@@ -100,22 +108,56 @@ object YouTubeTrailerExtractor {
         ),
     )
 
+    /** What happened on the last trailer attempt, step by step (Settings › About). */
+    @Volatile var lastReport: String = "No trailer has been tried yet."
+        private set
+
+    private val timeFormat = java.text.SimpleDateFormat("d MMM HH:mm:ss", java.util.Locale.UK)
+
+    /** Adds a line to the last report, e.g. when the player fails after a link was chosen. */
+    fun note(line: String) {
+        lastReport = lastReport + "\n" + line
+    }
+
+    private data class Fmt(
+        val client: ClientSpec,
+        val url: String,
+        val height: Int = 0,
+        val bitrate: Int = 0,
+        val defaultAudio: Boolean = true,
+    )
+
+    private class Found {
+        val video = ArrayList<Fmt>()
+        val audio = ArrayList<Fmt>()
+        val combined = ArrayList<Fmt>()
+        val hls = ArrayList<Fmt>()
+    }
+
     suspend fun resolve(videoId: String): TrailerStream? {
         val cleanId = videoId.trim()
-        if (!videoIdRx.matches(cleanId)) return null
+        if (!videoIdRx.matches(cleanId)) {
+            lastReport = "Trailer ID \"$videoId\" isn't a YouTube video ID."
+            return null
+        }
         val now = System.currentTimeMillis()
         cache.get(cleanId)?.takeIf { it.expiresAt > now }?.let { return it }
 
         return withContext(Dispatchers.IO) {
+            val log = ArrayList<String>()
+            log += "Trailer $cleanId · ${timeFormat.format(java.util.Date())}"
             val (apiKey, visitor) = ensureWatchConfig(cleanId)
-            for (c in clients) {
-                val stream = tryClient(cleanId, c, apiKey, visitor)
-                if (stream != null) {
-                    cache.put(cleanId, stream)
-                    return@withContext stream
-                }
+            if (visitor.isEmpty()) log += "Couldn't read YouTube's watch page (carrying on without it)."
+            val found = Found()
+            for (c in clients) collect(cleanId, c, apiKey, visitor, found, log)
+            val stream = try { choose(found, log) } catch (e: Exception) {
+                log += "Choosing a stream failed: ${e.message ?: e.javaClass.simpleName}"
+                null
             }
-            null
+            if (stream == null) log += "Result: no playable trailer."
+            lastReport = log.joinToString("\n")
+            if (stream != null) cache.put(cleanId, stream)
+            stream
         }
     }
 
@@ -147,8 +189,16 @@ object YouTubeTrailerExtractor {
         return cachedApiKey to cachedVisitorData
     }
 
-    private fun tryClient(videoId: String, spec: ClientSpec, apiKey: String, visitorData: String): TrailerStream? {
-        return try {
+    /** Asks YouTube for the video as one app and files away every usable stream it offers. */
+    private fun collect(
+        videoId: String,
+        spec: ClientSpec,
+        apiKey: String,
+        visitorData: String,
+        found: Found,
+        log: MutableList<String>,
+    ) {
+        try {
             val clientObj = JSONObject(spec.clientJson.toString())
             if (visitorData.isNotEmpty()) clientObj.put("visitorData", visitorData)
             val payload = JSONObject()
@@ -163,7 +213,7 @@ object YouTubeTrailerExtractor {
                 .toString()
 
             val endpoint = "$INNERTUBE_BASE?key=${URLEncoder.encode(apiKey, "UTF-8")}&prettyPrint=false"
-            val reqBuilder = Request.Builder()
+            val req = Request.Builder()
                 .url(endpoint)
                 .post(payload.toRequestBody(jsonMedia))
                 .header("User-Agent", spec.userAgent)
@@ -171,103 +221,173 @@ object YouTubeTrailerExtractor {
                 .header("X-YouTube-Client-Version", spec.version)
                 .header("Origin", "https://www.youtube.com")
                 .header("Accept-Language", "en-US,en;q=0.9")
-            if (visitorData.isNotEmpty()) {
-                reqBuilder.header("X-Goog-Visitor-Id", visitorData)
-            }
+                .apply { if (visitorData.isNotEmpty()) header("X-Goog-Visitor-Id", visitorData) }
+                .build()
 
-            http.newCall(reqBuilder.build()).execute().use { resp ->
-                if (!resp.isSuccessful) return null
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    log += "${spec.name}: YouTube replied HTTP ${resp.code}"
+                    return
+                }
                 val root = JSONObject(resp.body?.string().orEmpty())
-                val status = root.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
-                if (status != "OK") return null
-                val sd = root.optJSONObject("streamingData") ?: return null
-
-                // 1. Prefer adaptive H.264/AVC (<=720p on Fire OS 6, <=1080p on newer) + AAC audio.
-                //    This avoids MediaTek Fire OS VP9 decoder crashes (err 0x80001005) on YouTube HLS manifests.
-                val maxH = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) 720 else 1080
-                val adaptive = sd.optJSONArray("adaptiveFormats")
-                val vUrl = pickBestAdaptiveVideo(adaptive, maxH)
-                val aUrl = pickBestAdaptiveAudio(adaptive)
-                if (vUrl != null && aUrl != null) {
-                    return TrailerStream(videoUrl = vUrl, audioUrl = aUrl, isHls = false, userAgent = spec.userAgent)
+                val ps = root.optJSONObject("playabilityStatus")
+                val status = ps?.optString("status").orEmpty()
+                if (status != "OK") {
+                    log += "${spec.name}: $status ${ps?.optString("reason").orEmpty()}".trim()
+                    return
                 }
-
-                // 2. Fallback: progressive MP4 (H.264 video + audio muxed)
-                val prog = pickBestProgressive(sd.optJSONArray("formats"))
-                if (prog != null) {
-                    return TrailerStream(videoUrl = prog, isHls = false, userAgent = spec.userAgent)
+                val sd = root.optJSONObject("streamingData")
+                if (sd == null) {
+                    log += "${spec.name}: OK but no streams"
+                    return
                 }
-
-                // 3. Final fallback: HLS manifest
+                var v = 0; var a = 0; var c = 0; var locked = 0
+                sd.optJSONArray("adaptiveFormats")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val f = arr.optJSONObject(i) ?: continue
+                        val url = f.optString("url").trim()
+                        if (!url.startsWith("http")) { locked++; continue }
+                        val mime = f.optString("mimeType").lowercase()
+                        if (mime.startsWith("video/mp4") && mime.contains("avc1")) {
+                            found.video += Fmt(spec, url, height = f.optInt("height", 0), bitrate = f.optInt("bitrate", 0)); v++
+                        } else if (mime.startsWith("audio/mp4")) {
+                            val def = f.optJSONObject("audioTrack")?.optBoolean("audioIsDefault", true) ?: true
+                            found.audio += Fmt(spec, url, bitrate = f.optInt("bitrate", 0), defaultAudio = def); a++
+                        }
+                    }
+                }
+                sd.optJSONArray("formats")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val f = arr.optJSONObject(i) ?: continue
+                        val url = f.optString("url").trim()
+                        if (!url.startsWith("http")) { locked++; continue }
+                        if (f.optString("mimeType").lowercase().startsWith("video/mp4")) {
+                            found.combined += Fmt(spec, url, height = f.optInt("height", 0)); c++
+                        }
+                    }
+                }
                 val hls = sd.optString("hlsManifestUrl").trim()
-                if (hls.startsWith("http")) {
-                    return TrailerStream(videoUrl = hls, isHls = true, userAgent = spec.userAgent)
-                }
-                null
+                if (hls.startsWith("http")) found.hls += Fmt(spec, hls)
+                log += "${spec.name}: OK · $v H.264 video, $a audio, $c combined, HLS ${if (hls.startsWith("http")) "yes" else "no"}" +
+                    if (locked > 0) " · $locked locked (signature needed)" else ""
             }
-        } catch (_: Exception) {
-            null
+        } catch (e: Exception) {
+            log += "${spec.name}: failed (${e.message ?: e.javaClass.simpleName})"
         }
     }
 
-    private fun pickBestProgressive(arr: JSONArray?): String? {
-        if (arr == null) return null
-        var bestUrl: String? = null
-        var bestHeight = -1
-        for (i in 0 until arr.length()) {
-            val f = arr.optJSONObject(i) ?: continue
-            val url = f.optString("url").trim()
-            if (!url.startsWith("http")) continue
-            val mime = f.optString("mimeType").lowercase()
-            if (!mime.contains("video/mp4")) continue
-            val h = f.optInt("height", 0)
-            if (h in 240..1080 && h > bestHeight) {
-                bestHeight = h
-                bestUrl = url
+    private fun clientRank(f: Fmt) = clients.indexOf(f.client)
+
+    /** Picks the first stream that really downloads: separate files, then HLS, then combined. */
+    private fun choose(found: Found, log: MutableList<String>): TrailerStream? {
+        // Older Fire OS (6) sticks struggle above 720p.
+        val maxH = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) 720 else 1080
+
+        // 1. Separate H.264 video + AAC audio: best picture first, then the earlier app.
+        val videos = found.video.filter { it.height in 360..maxH }
+            .sortedWith(compareByDescending<Fmt> { it.height }.thenBy { clientRank(it) }.thenByDescending { it.bitrate })
+            .distinctBy { it.height to it.client.name }
+            .take(3)
+        for (v in videos) {
+            val videoUrl = reachable(v.url, v.client.userAgent, log, "${v.height}p video (${v.client.name})") ?: continue
+            // Audio from the same app first (same session), default language first.
+            val audios = found.audio
+                .sortedWith(
+                    compareBy<Fmt> { if (it.client == v.client) 0 else 1 }
+                        .thenBy { if (it.defaultAudio) 0 else 1 }
+                        .thenByDescending { it.bitrate }
+                )
+                .take(3)
+            for (a in audios) {
+                val audioUrl = reachable(a.url, a.client.userAgent, log, "audio (${a.client.name})") ?: continue
+                log += "Using separate ${v.height}p video + audio."
+                return TrailerStream(videoUrl = videoUrl, audioUrl = audioUrl, isHls = false, userAgent = v.client.userAgent)
             }
         }
-        return bestUrl
+
+        // 2. HLS: one playlist with picture and sound (the player picks H.264 from it).
+        for (h in found.hls.sortedBy { clientRank(it) }) {
+            if (manifestOk(h.url, h.client.userAgent, log, h.client.name)) {
+                log += "Using HLS (${h.client.name})."
+                return TrailerStream(videoUrl = h.url, isHls = true, userAgent = h.client.userAgent)
+            }
+        }
+
+        // 3. A single combined file (usually 360p).
+        for (p in found.combined.filter { it.height in 240..maxH }.sortedByDescending { it.height }.take(2)) {
+            val url = reachable(p.url, p.client.userAgent, log, "${p.height}p combined (${p.client.name})") ?: continue
+            log += "Using combined ${p.height}p file."
+            return TrailerStream(videoUrl = url, isHls = false, userAgent = p.client.userAgent)
+        }
+        return null
     }
 
-    private fun pickBestAdaptiveVideo(arr: JSONArray?, maxHeight: Int): String? {
-        if (arr == null) return null
-        var bestUrl: String? = null
-        var bestScore = -1
-        for (i in 0 until arr.length()) {
-            val f = arr.optJSONObject(i) ?: continue
-            val url = f.optString("url").trim()
-            if (!url.startsWith("http")) continue
-            val mime = f.optString("mimeType").lowercase()
-            if (!mime.contains("video/mp4") || !mime.contains("avc1")) continue
-            val h = f.optInt("height", 0)
-            if (h !in 360..maxHeight) continue
-            val score = h * 10 - (f.optInt("fps", 30) - 30).coerceAtLeast(0)
-            if (score > bestScore) {
-                bestScore = score
-                bestUrl = url
-            }
+    /**
+     * Downloads the first kilobyte to prove a googlevideo link works. If it
+     * doesn't, tries the same file on YouTube's backup servers (listed in the
+     * link's "mn" setting). Returns the working link, or null.
+     */
+    private fun reachable(url: String, userAgent: String, log: MutableList<String>, label: String): String? {
+        val tried = ArrayList<String>()
+        for (candidate in withBackupServers(url)) {
+            val result = probe(candidate, userAgent)
+            if (result == null) return candidate
+            tried += result
         }
-        return bestUrl
+        log += "$label: doesn't download (${tried.joinToString(", ")})"
+        return null
     }
 
-    private fun pickBestAdaptiveAudio(arr: JSONArray?): String? {
-        if (arr == null) return null
-        var bestUrl: String? = null
-        var bestScore = -1
-        for (i in 0 until arr.length()) {
-            val f = arr.optJSONObject(i) ?: continue
-            val url = f.optString("url").trim()
-            if (!url.startsWith("http")) continue
-            val mime = f.optString("mimeType").lowercase()
-            if (!mime.contains("audio/mp4")) continue
-            val isDefault = f.optJSONObject("audioTrack")?.optBoolean("audioIsDefault", true) ?: true
-            val br = f.optInt("bitrate", 0)
-            val score = (if (isDefault) 1_000_000 else 0) + br
-            if (score > bestScore) {
-                bestScore = score
-                bestUrl = url
+    /** null when the link works, otherwise a short reason. */
+    private fun probe(url: String, userAgent: String): String? = try {
+        val sep = if (url.contains('?')) '&' else '?'
+        val req = Request.Builder().url("$url${sep}range=0-1023").header("User-Agent", userAgent).get().build()
+        probeHttp.newCall(req).execute().use { resp ->
+            val type = resp.header("Content-Type").orEmpty()
+            val bytes = resp.body?.bytes()?.size ?: 0
+            when {
+                !resp.isSuccessful -> "HTTP ${resp.code}"
+                type.startsWith("text/") -> "got a web page"
+                bytes == 0 -> "empty"
+                else -> null
             }
         }
-        return bestUrl
+    } catch (e: Exception) {
+        e.javaClass.simpleName
     }
+
+    private fun withBackupServers(url: String): List<String> {
+        val uri = try { android.net.Uri.parse(url) } catch (_: Exception) { return listOf(url) }
+        val host = uri.host ?: return listOf(url)
+        if (!host.endsWith("googlevideo.com")) return listOf(url)
+        val servers = uri.getQueryParameter("mn")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        val out = LinkedHashSet<String>()
+        out += url
+        servers.forEachIndexed { i, server ->
+            val alt = host
+                .replaceFirst(Regex("""^rr\d+---"""), "rr${i + 1}---")
+                .replaceFirst(Regex("""sn-[a-z0-9-]+"""), server)
+            if (alt != host) out += url.replaceFirst(host, alt)
+        }
+        return out.toList().take(4)
+    }
+
+    private fun manifestOk(url: String, userAgent: String, log: MutableList<String>, client: String): Boolean = try {
+        val req = Request.Builder().url(url).header("User-Agent", userAgent).get().build()
+        probeHttp.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            val ok = resp.isSuccessful && text.trimStart().startsWith("#EXTM3U")
+            if (!ok) log += "HLS ($client): HTTP ${resp.code}${if (resp.isSuccessful) ", not a playlist" else ""}"
+            ok
+        }
+    } catch (e: Exception) {
+        log += "HLS ($client): ${e.javaClass.simpleName}"
+        false
+    }
+
+    private val probeHttp = OkHttpClient.Builder()
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
 }
