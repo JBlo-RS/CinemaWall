@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -95,6 +96,14 @@ fun SettingsScreen(nav: Navigator) {
             Text(clock(now), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(28.dp))
+        // Only switch the page once the highlight rests on a menu item, so moving
+        // down the menu doesn't build every page on the way (that was the lag).
+        var hovered by remember { mutableStateOf<Section?>(null) }
+        LaunchedEffect(hovered) {
+            val target = hovered ?: return@LaunchedEffect
+            delay(250)
+            section = target
+        }
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
             Column(Modifier.width(280.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Section.entries.forEachIndexed { i, s ->
@@ -103,7 +112,7 @@ fun SettingsScreen(nav: Navigator) {
                     Box(
                         Modifier.fillMaxWidth().height(50.dp)
                             .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
-                            .onFocusChanged { focused = it.isFocused; if (it.isFocused) section = s }
+                            .onFocusChanged { focused = it.isFocused; if (it.isFocused) hovered = s }
                             .tvFocusable(RoundedCornerShape(14.dp), scale = 1.03f, ring = false) { section = s }
                             .background(
                                 when {
@@ -418,11 +427,17 @@ private fun GroupSettings() {
             }
         }
         val hidden = prefs.hiddenGroups
-        iptv.allGroups.forEach { g ->
+        // 40 switches at a time: building hundreds at once made Settings stutter.
+        var shown by remember { mutableIntStateOf(40) }
+        iptv.allGroups.take(shown).forEach { g ->
             ToggleRow(g, g !in hidden) { show ->
                 prefs.setGroupHidden(g, !show)
                 app.iptv.applyFilters()
             }
+        }
+        val left = iptv.allGroups.size - shown
+        if (left > 0) {
+            Pill("Show ${minOf(left, 40)} more groups ($left left)") { shown += 40 }
         }
     }
 }
