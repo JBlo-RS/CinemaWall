@@ -29,7 +29,7 @@ data class TrailerStream(
  * It asks YouTube's player API as three different apps, collects every
  * H.264/AAC file and HLS stream they offer, then checks links actually
  * download before using them (trying YouTube's backup servers too). Order:
- * separate video + audio files, then HLS, then a single combined file.
+ * HLS, then separate video + audio files, then a single combined file.
  * Each attempt is written to [lastReport] (shown in Settings › About).
  */
 object YouTubeTrailerExtractor {
@@ -286,7 +286,16 @@ object YouTubeTrailerExtractor {
         // At most 720p: trailers are decoded in software, which handles 720p comfortably.
         val maxH = 720
 
-        // 1. Separate H.264 video + AAC audio: best picture first, then the earlier app.
+        // 1. HLS first: one playlist with picture and sound (the player picks H.264 from
+        //    it). It started in ~5 s, while the separate files were refused (403) or throttled.
+        for (h in found.hls.sortedBy { clientRank(it) }) {
+            if (manifestOk(h.url, h.client.userAgent, log, h.client.name)) {
+                log += "Using HLS (${h.client.name})."
+                return TrailerStream(videoUrl = h.url, isHls = true, userAgent = h.client.userAgent)
+            }
+        }
+
+        // 2. Separate H.264 video + AAC audio: best picture first, then the earlier app.
         val videos = found.video.filter { it.height in 360..maxH }
             // 30 fps before 60 fps at the same size: lighter for Firestick decoders.
             .sortedWith(
@@ -315,14 +324,6 @@ object YouTubeTrailerExtractor {
                     videoUrl = videoUrl, audioUrl = audioUrl, isHls = false,
                     userAgent = v.client.userAgent, hlsFallback = hlsBackup,
                 )
-            }
-        }
-
-        // 2. HLS: one playlist with picture and sound (the player picks H.264 from it).
-        for (h in found.hls.sortedBy { clientRank(it) }) {
-            if (manifestOk(h.url, h.client.userAgent, log, h.client.name)) {
-                log += "Using HLS (${h.client.name})."
-                return TrailerStream(videoUrl = h.url, isHls = true, userAgent = h.client.userAgent)
             }
         }
 

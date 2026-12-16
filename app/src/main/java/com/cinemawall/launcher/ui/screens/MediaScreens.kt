@@ -2,6 +2,10 @@ package com.cinemawall.launcher.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -634,6 +638,7 @@ private fun DetailBackdropWithAutoTrailer(
     trailerMuted: Boolean,
     onTrailerState: (playing: Boolean) -> Unit,
     onTrailerEnded: () -> Unit,
+    shadeAlpha: Float = 1f,
 ) {
     var stream by remember(trailerKey) { mutableStateOf<TrailerStream?>(null) }
     var videoReady by remember(trailerKey) { mutableStateOf(false) }
@@ -700,7 +705,7 @@ private fun DetailBackdropWithAutoTrailer(
 
         // Nuvio cinematic dark-blue/black vignette scrim so hero text stays crisp over video or art
         Box(
-            Modifier.fillMaxSize().background(
+            Modifier.fillMaxSize().alpha(shadeAlpha).background(
                 Brush.horizontalGradient(
                     0f to Color(0xEB070C18),
                     0.44f to Color(0xA6070C18),
@@ -710,7 +715,7 @@ private fun DetailBackdropWithAutoTrailer(
             )
         )
         Box(
-            Modifier.fillMaxSize().background(
+            Modifier.fillMaxSize().alpha(shadeAlpha).background(
                 Brush.verticalGradient(
                     0f to Color(0x4D070C18),
                     0.42f to Color.Transparent,
@@ -783,6 +788,35 @@ fun MovieDetailScreen(nav: Navigator, id: String) {
     var trailerMuted by remember { mutableStateOf(false) }
     var detailTab by remember { mutableIntStateOf(0) } // 0 = Creator and Cast, 1 = Trailer
 
+    // Full-screen trailer: once the picture is showing, the text and shading
+    // fade away. Back stops the trailer and brings everything back; any other
+    // button shows the text again for a few seconds without stopping it.
+    var revealToken by remember { mutableIntStateOf(0) }
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(revealToken) {
+        if (revealToken > 0) {
+            revealed = true
+            delay(6_000)
+            revealed = false
+        }
+    }
+    val theatre = trailerPlaying && !revealed
+    val textAlpha by animateFloatAsState(if (theatre) 0f else 1f, tween(700), label = "trailerTheatre")
+    BackHandler(enabled = trailerPlaying) {
+        trailerEnabled = false
+        trailerRequested = false
+        trailerPlaying = false
+        revealed = false
+    }
+    val theatreKeys = Modifier.onPreviewKeyEvent { e ->
+        if (!trailerPlaying || e.type != KeyEventType.KeyDown || e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            false
+        } else {
+            revealToken++
+            theatre // while hidden, the first press only brings the text back
+        }
+    }
+
     val backdrop = tmdb?.backdrop?.ifBlank { null } ?: meta.backdrop ?: movie.poster
     val logoUrl = tmdb?.logo.orEmpty()
     val trailerKey = if (trailerEnabled) tmdb?.trailerKey.orEmpty() else ""
@@ -794,7 +828,7 @@ fun MovieDetailScreen(nav: Navigator, id: String) {
     val runtime = tmdb?.runtime?.ifBlank { null } ?: meta.duration.orEmpty()
     val countries = tmdb?.countries.orEmpty()
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF060A12))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF060A12)).then(theatreKeys)) {
         DetailBackdropWithAutoTrailer(
             backdropUrl = backdrop,
             seed = cleanTitle,
@@ -803,11 +837,13 @@ fun MovieDetailScreen(nav: Navigator, id: String) {
             trailerMuted = trailerMuted,
             onTrailerState = { trailerPlaying = it },
             onTrailerEnded = { trailerRequested = false },
+            shadeAlpha = textAlpha,
         )
 
         Column(
             Modifier
                 .fillMaxSize()
+                .alpha(textAlpha)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 56.dp, vertical = 30.dp)
         ) {
@@ -1020,6 +1056,35 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
     var trailerMuted by remember { mutableStateOf(false) }
     var detailTab by remember { mutableIntStateOf(0) } // 0 = Episodes, 1 = Creator and Cast, 2 = Trailer
 
+    // Full-screen trailer: once the picture is showing, the text and shading
+    // fade away. Back stops the trailer and brings everything back; any other
+    // button shows the text again for a few seconds without stopping it.
+    var revealToken by remember { mutableIntStateOf(0) }
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(revealToken) {
+        if (revealToken > 0) {
+            revealed = true
+            delay(6_000)
+            revealed = false
+        }
+    }
+    val theatre = trailerPlaying && !revealed
+    val textAlpha by animateFloatAsState(if (theatre) 0f else 1f, tween(700), label = "trailerTheatre")
+    BackHandler(enabled = trailerPlaying) {
+        trailerEnabled = false
+        trailerRequested = false
+        trailerPlaying = false
+        revealed = false
+    }
+    val theatreKeys = Modifier.onPreviewKeyEvent { e ->
+        if (!trailerPlaying || e.type != KeyEventType.KeyDown || e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            false
+        } else {
+            revealToken++
+            theatre // while hidden, the first press only brings the text back
+        }
+    }
+
     val backdrop = tmdb?.backdrop?.ifBlank { null } ?: meta.backdrop ?: series.poster
     val logoUrl = tmdb?.logo.orEmpty()
     val trailerKey = if (trailerEnabled) tmdb?.trailerKey.orEmpty() else ""
@@ -1035,7 +1100,7 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
     val runtime = tmdb?.runtime.orEmpty()
     val countries = tmdb?.countries.orEmpty()
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF060A12))) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF060A12)).then(theatreKeys)) {
         DetailBackdropWithAutoTrailer(
             backdropUrl = backdrop,
             seed = cleanTitle,
@@ -1044,11 +1109,13 @@ fun SeriesDetailScreen(nav: Navigator, id: String) {
             trailerMuted = trailerMuted,
             onTrailerState = { trailerPlaying = it },
             onTrailerEnded = { trailerRequested = false },
+            shadeAlpha = textAlpha,
         )
 
         Column(
             Modifier
                 .fillMaxSize()
+                .alpha(textAlpha)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 56.dp, vertical = 28.dp)
         ) {
