@@ -126,6 +126,7 @@ object YouTubeTrailerExtractor {
         val url: String,
         val height: Int = 0,
         val bitrate: Int = 0,
+        val fps: Int = 30,
         val defaultAudio: Boolean = true,
     )
 
@@ -251,7 +252,7 @@ object YouTubeTrailerExtractor {
                         if (!url.startsWith("http")) { locked++; continue }
                         val mime = f.optString("mimeType").lowercase()
                         if (mime.startsWith("video/mp4") && mime.contains("avc1")) {
-                            found.video += Fmt(spec, url, height = f.optInt("height", 0), bitrate = f.optInt("bitrate", 0)); v++
+                            found.video += Fmt(spec, url, height = f.optInt("height", 0), bitrate = f.optInt("bitrate", 0), fps = f.optInt("fps", 30)); v++
                         } else if (mime.startsWith("audio/mp4")) {
                             val def = f.optJSONObject("audioTrack")?.optBoolean("audioIsDefault", true) ?: true
                             found.audio += Fmt(spec, url, bitrate = f.optInt("bitrate", 0), defaultAudio = def); a++
@@ -287,7 +288,13 @@ object YouTubeTrailerExtractor {
 
         // 1. Separate H.264 video + AAC audio: best picture first, then the earlier app.
         val videos = found.video.filter { it.height in 360..maxH }
-            .sortedWith(compareByDescending<Fmt> { it.height }.thenBy { clientRank(it) }.thenByDescending { it.bitrate })
+            // 30 fps before 60 fps at the same size: lighter for Firestick decoders.
+            .sortedWith(
+                compareByDescending<Fmt> { it.height }
+                    .thenBy { if (it.fps > 30) 1 else 0 }
+                    .thenBy { clientRank(it) }
+                    .thenByDescending { it.bitrate }
+            )
             .distinctBy { it.height to it.client.name }
             .take(3)
         for (v in videos) {

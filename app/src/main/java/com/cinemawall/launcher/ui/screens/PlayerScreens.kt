@@ -84,6 +84,11 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import java.io.IOException
+import androidx.media3.exoplayer.source.MediaLoadData
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -347,6 +352,22 @@ fun LivePreview(url: String?, modifier: Modifier = Modifier, enabled: Boolean = 
 }
 
 /**
+ * What each of the player's worker threads is doing right now (top few steps),
+ * for the trailer report: shows exactly where a stuck player is waiting.
+ */
+fun playerThreadsReport(): String = try {
+    Thread.getAllStackTraces().entries
+        .filter { it.key.name.startsWith("ExoPlayer") }
+        .take(5)
+        .joinToString("\n") { (thread, stack) ->
+            "[${thread.name}] " + stack.take(5).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}" }
+        }
+        .ifBlank { "[no player threads]" }
+} catch (e: Exception) {
+    "[threads unavailable: ${e.javaClass.simpleName}]"
+}
+
+/**
  * Player for trailers. Unlike the shared [buildPlayer] trailer setting (a 6 MB
  * buffer meant for small previews), it keeps a normal trailer-sized buffer,
  * and it waits at most half a second when the picture is taken away or the
@@ -402,6 +423,11 @@ fun TrailerBackgroundPlayer(
     var firstFrame by remember(stream.videoUrl) { mutableStateOf(false) }
     var onHls by remember(stream.videoUrl) { mutableStateOf(stream.isHls) }
     val downloaded = remember(stream.videoUrl) { java.util.concurrent.atomic.AtomicLong(0) }
+    val startedAt = remember(stream.videoUrl) { SystemClock.elapsedRealtime() }
+    fun event(text: String) {
+        val secs = (SystemClock.elapsedRealtime() - startedAt) / 100 / 10.0
+        YouTubeTrailerExtractor.note("+${secs}s $text")
+    }
 
     // Trailer media is downloaded with the player's plain default identity, as
     // Nuvio does. Claiming to be Safari or the YouTube app here got the
@@ -450,6 +476,7 @@ fun TrailerBackgroundPlayer(
         val kb = (downloaded.get() - startBytes) / 1024
         val line = "No picture after 20 s on ${if (onHls) "HLS" else "separate files"} " +
             "(player state ${player.playbackState}, buffered ${player.totalBufferedDuration / 1000}s, downloaded $kb KB)"
+        YouTubeTrailerExtractor.note(playerThreadsReport())
         if (!onHls && stream.hlsFallback != null) {
             YouTubeTrailerExtractor.note("$line — trying HLS.")
             load(true)
@@ -500,11 +527,39 @@ fun TrailerBackgroundPlayer(
             }
         }
         player.addListener(listener)
+        val analytics = object : AnalyticsListener {
+            override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
+                event("state ${when (state) { 1 -> "idle"; 2 -> "loading"; 3 -> "ready"; 4 -> "ended"; else -> "$state" }}")
+            }
+            override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+                event("video ${format.sampleMimeType} ${format.width}x${format.height} ${format.frameRate.toInt()}fps ${format.codecs ?: ""}")
+            }
+            override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+                event("audio ${format.sampleMimeType} ${format.sampleRate}Hz ${format.channelCount}ch")
+            }
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                event("video decoder $decoderName ready (${initializationDurationMs} ms)")
+            }
+            override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                event("audio decoder $decoderName ready (${initializationDurationMs} ms)")
+            }
+            override fun onLoadError(
+                eventTime: AnalyticsListener.EventTime,
+                loadEventInfo: LoadEventInfo,
+                mediaLoadData: MediaLoadData,
+                error: IOException,
+                wasCanceled: Boolean,
+            ) {
+                event("download error: ${error.javaClass.simpleName} ${error.message.orEmpty().take(80)}")
+            }
+        }
+        player.addAnalyticsListener(analytics)
         player.volume = if (muted) 0f else 1f
         load(onHls)
         onDispose {
             onReady(false)
             player.removeListener(listener)
+            player.removeAnalyticsListener(analytics)
             player.release()
         }
     }

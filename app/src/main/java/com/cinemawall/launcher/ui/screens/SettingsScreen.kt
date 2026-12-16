@@ -768,7 +768,7 @@ private fun AboutSettings() {
             color = cw.text2, fontSize = 14.sp,
         )
         Text(
-            YouTubeTrailerExtractor.lastReport.lines().take(24).joinToString("\n"),
+            YouTubeTrailerExtractor.lastReport.lines().take(45).joinToString("\n"),
             color = cw.text2, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp,
         )
     }
