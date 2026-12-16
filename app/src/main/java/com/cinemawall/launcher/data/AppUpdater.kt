@@ -24,10 +24,12 @@ data class UpdateState(
     val versionName: String = "",
     val versionCode: Int = 0,
     val sizeBytes: Long = 0L,
+    val checkingNow: Boolean = false,
     val downloading: Boolean = false,
     val progress: Float = 0f,
     val readyFile: File? = null,
     val dismissed: Boolean = false,
+    val statusNote: String? = null,
     val error: String? = null,
 )
 
@@ -52,15 +54,25 @@ class AppUpdater(
     val state: StateFlow<UpdateState> = _state
 
     @Volatile private var checking = false
+    @Volatile private var lastCheckedAt = 0L
 
     fun dismiss() {
         _state.value = _state.value.copy(dismissed = true)
     }
 
+    /** Background check on activity resume (throttled to once every 30 minutes). */
+    fun checkIfDue() {
+        if (System.currentTimeMillis() - lastCheckedAt < 30 * 60_000L) return
+        checkForUpdates(manual = false)
+    }
+
     fun checkForUpdates(manual: Boolean = false) {
         if (checking) return
         checking = true
-        if (manual) _state.value = _state.value.copy(dismissed = false, error = null)
+        lastCheckedAt = System.currentTimeMillis()
+        if (manual) {
+            _state.value = _state.value.copy(checkingNow = true, dismissed = false, error = null, statusNote = "Checking GitHub…")
+        }
         scope.launch(Dispatchers.IO) {
             try {
                 // Clean up any old APKs matching our already-installed version
@@ -112,7 +124,9 @@ class AppUpdater(
                 }
                 if (!isNewer) {
                     updatesDir.listFiles()?.forEach { it.delete() }
-                    _state.value = UpdateState()
+                    _state.value = UpdateState(
+                        statusNote = if (manual) "You're on the latest version (${BuildConfig.VERSION_NAME})." else null,
+                    )
                     return@launch
                 }
 
@@ -204,7 +218,9 @@ class AppUpdater(
                 val apkName = pkgInfo?.versionName?.takeIf { it.isNotBlank() } ?: label
                 if (apkCode <= BuildConfig.VERSION_CODE) {
                     targetFile.delete()
-                    _state.value = UpdateState()
+                    _state.value = UpdateState(
+                        statusNote = if (manual) "Update is still building on GitHub — try again in a minute." else null,
+                    )
                     return@launch
                 }
 
@@ -219,11 +235,12 @@ class AppUpdater(
                     dismissed = false,
                 )
             } catch (e: Exception) {
-                if (_state.value.available) {
-                    _state.value = _state.value.copy(downloading = false, error = "Update download failed")
+                if (_state.value.available || manual) {
+                    _state.value = _state.value.copy(checkingNow = false, downloading = false, error = "Update check failed")
                 }
             } finally {
                 checking = false
+                if (_state.value.checkingNow) _state.value = _state.value.copy(checkingNow = false)
             }
         }
     }

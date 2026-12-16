@@ -717,8 +717,35 @@ private fun AppsSettings() {
 
 @Composable
 private fun AboutSettings() {
+    val app = CinemaWallApp.instance
     val cw = LocalCw.current
-    Heading("About", "Cinema Wall ${BuildConfig.VERSION_NAME}")
+    val context = LocalContext.current
+    val update by app.updater.state.collectAsState()
+    Heading("About", "Cinema Wall ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
+
+    Card {
+        Text("Updates", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            when {
+                update.readyFile != null -> "Cinema Wall v${update.versionName} is downloaded and ready to install."
+                update.downloading -> "Downloading v${update.versionName}… ${(update.progress * 100).toInt()}%"
+                update.checkingNow -> "Checking GitHub for updates…"
+                update.error != null -> update.error!!
+                update.statusNote != null -> update.statusNote!!
+                else -> "Cinema Wall checks GitHub automatically and lets you update in place without losing your IPTV login."
+            },
+            color = cw.text2, fontSize = 15.sp,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (update.readyFile != null) {
+                Pill("Install v${update.versionName}", primary = true) { app.updater.installReadyApk(context) }
+            }
+            Pill(if (update.checkingNow || update.downloading) "Checking…" else "Check for updates") {
+                app.updater.checkForUpdates(manual = true)
+            }
+        }
+    }
+
     Card {
         Text("Remote shortcuts", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Text(
@@ -729,7 +756,6 @@ private fun AboutSettings() {
         )
     }
 
-    val context = LocalContext.current
     val crashFile = remember { java.io.File(context.filesDir, CinemaWallApp.CRASH_FILE) }
     var crash by remember { mutableStateOf(if (crashFile.exists()) crashFile.readText() else null) }
     crash?.let { text ->

@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
         CinemaWallApp.instance.apps.reload()
         // Catches up if the playlist or guide went stale while the TV was idle.
         CinemaWallApp.instance.iptv.refreshIfStale()
+        CinemaWallApp.instance.updater.checkIfDue()
     }
 
     companion object {

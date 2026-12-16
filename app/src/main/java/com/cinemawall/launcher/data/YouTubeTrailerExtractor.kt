@@ -10,6 +10,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 data class TrailerStream(
@@ -27,9 +28,10 @@ data class TrailerStream(
  */
 object YouTubeTrailerExtractor {
 
-    private const val INNERTUBE_URL = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
-    private const val CLIENT_KEY_REGEX_PATTERN = """"INNERTUBE_API_KEY":"([^"]+)""""
-    private const val VISITOR_DATA_REGEX_PATTERN = """"VISITOR_DATA":"([^"]+)""""
+    private const val INNERTUBE_BASE = "https://www.youtube.com/youtubei/v1/player"
+    private const val FALLBACK_API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"
+    private val apiKeyRx = Regex(""""INNERTUBE_API_KEY":"([^"]+)"""")
+    private val visitorDataRx = Regex(""""VISITOR_DATA":"([^"]+)"""")
     private val videoIdRx = Regex("^[a-zA-Z0-9_-]{11}$")
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
@@ -40,8 +42,9 @@ object YouTubeTrailerExtractor {
         .build()
 
     private val cache = LruCache<String, TrailerStream>(24)
+    @Volatile private var cachedApiKey: String = FALLBACK_API_KEY
     @Volatile private var cachedVisitorData: String = ""
-    @Volatile private var visitorFetchedAt: Long = 0L
+    @Volatile private var configFetchedAt: Long = 0L
 
     private data class ClientSpec(
         val id: String,
@@ -50,34 +53,8 @@ object YouTubeTrailerExtractor {
         val clientJson: JSONObject,
     )
 
+    // VISIONOS first: reliably returns a direct HLS master playlist (video + audio together).
     private val clients = listOf(
-        ClientSpec(
-            id = "5",
-            version = "20.10.1",
-            userAgent = "com.google.ios.youtube/20.10.1 (iPhone16,2; U; CPU iOS 17_4 like Mac OS X)",
-            clientJson = JSONObject()
-                .put("clientName", "IOS")
-                .put("clientVersion", "20.10.1")
-                .put("deviceMake", "Apple")
-                .put("deviceModel", "iPhone16,2")
-                .put("osName", "iPhone")
-                .put("osVersion", "17.4.0.21E219")
-                .put("hl", "en")
-                .put("gl", "GB"),
-        ),
-        ClientSpec(
-            id = "3",
-            version = "20.10.35",
-            userAgent = "com.google.android.youtube/20.10.35 (Linux; U; Android 14; en_GB) gzip",
-            clientJson = JSONObject()
-                .put("clientName", "ANDROID")
-                .put("clientVersion", "20.10.35")
-                .put("osName", "Android")
-                .put("osVersion", "14")
-                .put("androidSdkVersion", 34)
-                .put("hl", "en")
-                .put("gl", "GB"),
-        ),
         ClientSpec(
             id = "101",
             version = "1.02",
@@ -90,7 +67,36 @@ object YouTubeTrailerExtractor {
                 .put("osName", "visionOS")
                 .put("osVersion", "26.5.23O471")
                 .put("hl", "en")
-                .put("gl", "GB"),
+                .put("gl", "US"),
+        ),
+        ClientSpec(
+            id = "5",
+            version = "20.10.1",
+            userAgent = "com.google.ios.youtube/20.10.1 (iPhone16,2; U; CPU iOS 17_4 like Mac OS X)",
+            clientJson = JSONObject()
+                .put("clientName", "IOS")
+                .put("clientVersion", "20.10.1")
+                .put("deviceMake", "Apple")
+                .put("deviceModel", "iPhone16,2")
+                .put("osName", "iPhone")
+                .put("osVersion", "17.4.0.21E219")
+                .put("platform", "MOBILE")
+                .put("hl", "en")
+                .put("gl", "US"),
+        ),
+        ClientSpec(
+            id = "3",
+            version = "20.10.35",
+            userAgent = "com.google.android.youtube/20.10.35 (Linux; U; Android 14; en_US) gzip",
+            clientJson = JSONObject()
+                .put("clientName", "ANDROID")
+                .put("clientVersion", "20.10.35")
+                .put("osName", "Android")
+                .put("osVersion", "14")
+                .put("platform", "MOBILE")
+                .put("androidSdkVersion", 34)
+                .put("hl", "en")
+                .put("gl", "US"),
         ),
     )
 
@@ -101,9 +107,9 @@ object YouTubeTrailerExtractor {
         cache.get(cleanId)?.takeIf { it.expiresAt > now }?.let { return it }
 
         return withContext(Dispatchers.IO) {
-            val visitor = ensureVisitorData()
+            val (apiKey, visitor) = ensureWatchConfig(cleanId)
             for (c in clients) {
-                val stream = tryClient(cleanId, c, visitor)
+                val stream = tryClient(cleanId, c, apiKey, visitor)
                 if (stream != null) {
                     cache.put(cleanId, stream)
                     return@withContext stream
@@ -113,33 +119,35 @@ object YouTubeTrailerExtractor {
         }
     }
 
-    private fun ensureVisitorData(): String {
+    private fun ensureWatchConfig(sampleVideoId: String): Pair<String, String> {
         val now = System.currentTimeMillis()
-        if (cachedVisitorData.isNotEmpty() && now - visitorFetchedAt < 3 * 3600_000L) {
-            return cachedVisitorData
+        if (cachedVisitorData.isNotEmpty() && now - configFetchedAt < 3 * 3600_000L) {
+            return cachedApiKey to cachedVisitorData
         }
         try {
             val req = Request.Builder()
-                .url("https://www.youtube.com/watch?v=dQw4w9WgXcQ&hl=en")
+                .url("https://www.youtube.com/watch?v=$sampleVideoId&hl=en")
                 .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/133.0.0.0 Safari/537.36")
-                .header("Accept-Language", "en-GB,en;q=0.9")
+                .header("Accept-Language", "en-US,en;q=0.9")
                 .build()
             http.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
                     val body = resp.body?.string().orEmpty()
-                    val m = Regex(VISITOR_DATA_REGEX_PATTERN).find(body)
-                    if (m != null) {
-                        cachedVisitorData = m.groupValues[1]
-                        visitorFetchedAt = now
+                    apiKeyRx.find(body)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }?.let {
+                        cachedApiKey = it
                     }
+                    visitorDataRx.find(body)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }?.let {
+                        cachedVisitorData = it
+                    }
+                    configFetchedAt = now
                 }
             }
         } catch (_: Exception) {
         }
-        return cachedVisitorData
+        return cachedApiKey to cachedVisitorData
     }
 
-    private fun tryClient(videoId: String, spec: ClientSpec, visitorData: String): TrailerStream? {
+    private fun tryClient(videoId: String, spec: ClientSpec, apiKey: String, visitorData: String): TrailerStream? {
         return try {
             val clientObj = JSONObject(spec.clientJson.toString())
             if (visitorData.isNotEmpty()) clientObj.put("visitorData", visitorData)
@@ -148,16 +156,21 @@ object YouTubeTrailerExtractor {
                 .put("contentCheckOk", true)
                 .put("racyCheckOk", true)
                 .put("context", JSONObject().put("client", clientObj))
+                .put(
+                    "playbackContext",
+                    JSONObject().put("contentPlaybackContext", JSONObject().put("html5Preference", "HTML5_PREF_WANTS"))
+                )
                 .toString()
 
+            val endpoint = "$INNERTUBE_BASE?key=${URLEncoder.encode(apiKey, "UTF-8")}&prettyPrint=false"
             val reqBuilder = Request.Builder()
-                .url(INNERTUBE_URL)
+                .url(endpoint)
                 .post(payload.toRequestBody(jsonMedia))
                 .header("User-Agent", spec.userAgent)
                 .header("X-YouTube-Client-Name", spec.id)
                 .header("X-YouTube-Client-Version", spec.version)
                 .header("Origin", "https://www.youtube.com")
-                .header("Accept-Language", "en-GB,en;q=0.9")
+                .header("Accept-Language", "en-US,en;q=0.9")
             if (visitorData.isNotEmpty()) {
                 reqBuilder.header("X-Goog-Visitor-Id", visitorData)
             }
@@ -175,19 +188,19 @@ object YouTubeTrailerExtractor {
                     return TrailerStream(videoUrl = hls, isHls = true, userAgent = spec.userAgent)
                 }
 
-                // 2. Prefer progressive MP4 (video + audio muxed, up to 720p)
-                val prog = pickBestProgressive(sd.optJSONArray("formats"))
-                if (prog != null) {
-                    return TrailerStream(videoUrl = prog, isHls = false, userAgent = spec.userAgent)
-                }
-
-                // 3. Fallback: adaptive H.264 video (<=720p on Fire OS 6, <=1080p on newer) + AAC audio
+                // 2. Fallback: adaptive H.264 video (<=720p on Fire OS 6, <=1080p on newer) + AAC audio
                 val maxH = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) 720 else 1080
                 val adaptive = sd.optJSONArray("adaptiveFormats")
                 val vUrl = pickBestAdaptiveVideo(adaptive, maxH)
                 val aUrl = pickBestAdaptiveAudio(adaptive)
                 if (vUrl != null && aUrl != null) {
                     return TrailerStream(videoUrl = vUrl, audioUrl = aUrl, isHls = false, userAgent = spec.userAgent)
+                }
+
+                // 3. Fallback: progressive MP4 (video + audio muxed)
+                val prog = pickBestProgressive(sd.optJSONArray("formats"))
+                if (prog != null) {
+                    return TrailerStream(videoUrl = prog, isHls = false, userAgent = spec.userAgent)
                 }
                 null
             }
@@ -207,7 +220,7 @@ object YouTubeTrailerExtractor {
             val mime = f.optString("mimeType").lowercase()
             if (!mime.contains("video/mp4")) continue
             val h = f.optInt("height", 0)
-            if (h in 360..1080 && h > bestHeight) {
+            if (h in 240..1080 && h > bestHeight) {
                 bestHeight = h
                 bestUrl = url
             }
@@ -239,16 +252,18 @@ object YouTubeTrailerExtractor {
     private fun pickBestAdaptiveAudio(arr: JSONArray?): String? {
         if (arr == null) return null
         var bestUrl: String? = null
-        var bestBitrate = -1
+        var bestScore = -1
         for (i in 0 until arr.length()) {
             val f = arr.optJSONObject(i) ?: continue
             val url = f.optString("url").trim()
             if (!url.startsWith("http")) continue
             val mime = f.optString("mimeType").lowercase()
             if (!mime.contains("audio/mp4")) continue
+            val isDefault = f.optJSONObject("audioTrack")?.optBoolean("audioIsDefault", true) ?: true
             val br = f.optInt("bitrate", 0)
-            if (br > bestBitrate) {
-                bestBitrate = br
+            val score = (if (isDefault) 1_000_000 else 0) + br
+            if (score > bestScore) {
+                bestScore = score
                 bestUrl = url
             }
         }

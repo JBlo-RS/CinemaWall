@@ -300,6 +300,7 @@ fun HomeScreen(nav: Navigator) {
                                         rank = hit.displayRank,
                                         title = hit.entry.searchTitle,
                                         posterUrl = hit.entry.poster.ifBlank { hit.vod.poster } ?: hit.entry.backdrop,
+                                        backdropUrl = hit.entry.backdrop.ifBlank { null },
                                         modifier = (if (i == targetIdx) rowFocus else Modifier).rowFocusItem(topMoviesRF, i),
                                         onFocus = {
                                             nav.homeRow = 0
@@ -333,6 +334,7 @@ fun HomeScreen(nav: Navigator) {
                                         rank = hit.displayRank,
                                         title = hit.entry.searchTitle,
                                         posterUrl = hit.entry.poster.ifBlank { hit.series.poster } ?: hit.entry.backdrop,
+                                        backdropUrl = hit.entry.backdrop.ifBlank { null },
                                         modifier = (if (i == targetIdx) rowFocus else Modifier).rowFocusItem(topSeriesRF, i),
                                         onFocus = {
                                             nav.homeRow = 1

@@ -1,5 +1,7 @@
 package com.cinemawall.launcher.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -42,38 +44,48 @@ import com.cinemawall.launcher.data.Programme
 private val bottomFade = Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xEB000000))
 
 /**
- * Nuvio-style big portrait poster tile with rank badge (#1..#10) that smoothly
- * grows slightly larger than its neighbours when focused.
+ * Nuvio-style portrait poster tile that smoothly expands to 2x width when
+ * focused (revealing its widescreen backdrop) with a crisp white border and
+ * zero overlap over the title caption underneath.
  */
 @Composable
 fun RankedPosterCard(
     rank: Int,
     title: String,
     posterUrl: String?,
+    backdropUrl: String? = null,
     modifier: Modifier = Modifier,
-    width: Dp = 158.dp,
+    width: Dp = 154.dp,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val cleanTitle = DisplayNames.cleanTitle(title)
     var focused by remember { mutableStateOf(false) }
+    val cardWidth by animateDpAsState(
+        targetValue = if (focused) width * 2f else width,
+        animationSpec = tween(durationMillis = 200),
+        label = "rankedExpandWidth",
+    )
+    val cardHeight = width * 1.46f
+    val shownArt = if (focused && !backdropUrl.isNullOrBlank()) backdropUrl else posterUrl
+
     Column(
-        modifier.width(width).zIndex(if (focused) 2f else 0f),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier.width(cardWidth).zIndex(if (focused) 2f else 0f),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(width * 1.48f)
+                .height(cardHeight)
                 .onFocusChanged { focused = it.isFocused }
-                .tvFocusable(RoundedCornerShape(14.dp), scale = 1.10f, onFocus = onFocus, onClick = onClick)
+                .tvFocusable(RoundedCornerShape(14.dp), scale = 1.0f, ring = true, onFocus = onFocus, onClick = onClick)
                 .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(14.dp))
         ) {
-            Artwork(posterUrl, cleanTitle, Modifier.fillMaxSize())
+            Artwork(shownArt, cleanTitle, Modifier.fillMaxSize())
             Box(
                 Modifier
                     .align(Alignment.TopStart)
-                    .padding(8.dp)
+                    .padding(9.dp)
                     .clip(RoundedCornerShape(7.dp))
                     .background(Color(0xD9070B14))
                     .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(7.dp))
@@ -85,7 +97,7 @@ fun RankedPosterCard(
         Text(
             cleanTitle,
             color = if (focused) Color.White else Color(0xFFC4CAD8),
-            fontSize = 13.sp,
+            fontSize = 13.5.sp,
             fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -261,11 +273,11 @@ fun PosterCard(
     val cleanTitle = DisplayNames.cleanTitle(title)
     val quality = DisplayNames.qualityTag(title)
     var focused by remember { mutableStateOf(false) }
-    Column(modifier.width(width).zIndex(if (focused) 2f else 0f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.width(width).zIndex(if (focused) 2f else 0f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(
             Modifier.fillMaxWidth().height(width * 1.48f)
                 .onFocusChanged { focused = it.isFocused }
-                .tvFocusable(RoundedCornerShape(14.dp), scale = 1.10f, onFocus = onFocus, onClick = onClick)
+                .tvFocusable(RoundedCornerShape(14.dp), scale = 1.055f, onFocus = onFocus, onClick = onClick)
                 .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(14.dp))
         ) {
             Artwork(poster, cleanTitle, Modifier.fillMaxSize())
