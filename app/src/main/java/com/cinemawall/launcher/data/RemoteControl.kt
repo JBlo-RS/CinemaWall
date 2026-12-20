@@ -116,11 +116,36 @@ class RemoteControl(
         start()
     }
 
+    // ---------- what this TV has sent (shown in Settings › Phone remote) ----------
+    private val sentLog = ArrayDeque<Pair<Long, Char>>() // time, 's'tatus / 'r'eply
+    @Volatile private var reconnects = 0
+    private val since = System.currentTimeMillis()
+
+    private fun logSent(kind: Char) = synchronized(sentLog) {
+        val now = System.currentTimeMillis()
+        sentLog.addLast(now to kind)
+        while (sentLog.isNotEmpty() && now - sentLog.first().first > 12 * 3600_000L) sentLog.removeFirst()
+    }
+
+    /** e.g. "In the last 12 hours this TV sent 12 messages (9 status updates, 3 replies) · reconnected 4 times". */
+    fun sentSummary(): String = synchronized(sentLog) {
+        val now = System.currentTimeMillis()
+        val recent = sentLog.filter { now - it.first <= 12 * 3600_000L }
+        val st = recent.count { it.second == 's' }
+        val window = if (now - since < 12 * 3600_000L) {
+            val mins = (now - since) / 60_000
+            if (mins < 60) "Since this TV started Cinema Wall ($mins min ago)" else "Since this TV started Cinema Wall (${mins / 60} h ago)"
+        } else "In the last 12 hours"
+        "$window it has sent ${recent.size} relay messages (${st} status updates, ${recent.size - st} replies to your phone) " +
+            "· relay connection re-made $reconnects times. Your home's free allowance is 250 per 12 hours."
+    }
+
     private fun listen() {
         val c = streamHttp.newCall(Request.Builder().url("$RELAY/$topic/json").build())
         call = c
         c.execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("relay replied ${resp.code}")
+            if (_connected.value.not()) reconnects++
             _connected.value = true
             publishStatusNow()
             val source = resp.body?.source() ?: return
@@ -510,6 +535,7 @@ class RemoteControl(
     @Volatile private var viaSiteUntil = 0L
 
     private fun post(topicName: String, body: String) {
+        logSent(if (topicName.endsWith("-status")) 's' else 'r')
         scope.launch(Dispatchers.IO) {
             if (SystemClock.elapsedRealtime() >= viaSiteUntil) {
                 val code = try {
@@ -548,13 +574,14 @@ class RemoteControl(
 
     /**
      * Called by the live player. Channel changes are sent straight away;
-     * state-only changes at most once a minute, to stay within the relay's limits.
+     * state-only changes (e.g. a shaky stream flipping between "Playing" and
+     * "reconnecting" all night) at most every 5 minutes, to stay within the relay's limits.
      */
     fun publishStatus(now: String, programme: String, state: String) {
         val changedChannel = now != lastNow
         if (!changedChannel && state == lastState && programme == lastProg) return
         val t = SystemClock.elapsedRealtime()
-        if (!changedChannel && t - lastPost < 60_000) {
+        if (!changedChannel && t - lastPost < 5 * 60_000L) {
             lastState = state; lastProg = programme
             return
         }
@@ -577,10 +604,11 @@ class RemoteControl(
             .put("favs", favs)
             .put("ai", true)
             .put("name", tvName)
-        // Skip repeats (e.g. every reconnect) unless asked or 10 minutes have passed.
+        // Never repeat an unchanged status (it used to be re-sent every time the relay
+        // connection was re-made, day and night) unless the phone asks for it.
         val same = body.toString()
         val now = SystemClock.elapsedRealtime()
-        if (!force && same == lastBody && now - lastPost < 10 * 60_000L) return
+        if (!force && same == lastBody) return
         lastBody = same
         lastPost = now
         post("$topic-status", body.put("at", System.currentTimeMillis()).toString())

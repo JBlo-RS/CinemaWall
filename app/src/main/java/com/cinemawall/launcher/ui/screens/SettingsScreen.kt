@@ -635,6 +635,14 @@ private fun RemoteSettings() {
             Pill("Make a new code") { app.remote.newCode() }
         }
         Text("A new code disconnects every phone using the old one.", color = cw.muted, fontSize = 13.sp)
+        var usage by remember { mutableStateOf(app.remote.sentSummary()) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                kotlinx.coroutines.delay(5_000)
+                usage = app.remote.sentSummary()
+            }
+        }
+        Text(usage, color = cw.muted, fontSize = 13.sp)
     }
 }
 
