@@ -129,12 +129,25 @@
   }
 
   // ---------- talking to the TV (ntfy.sh) ----------
-  function send(cmd, label, retried) {
-    if (!topic) return Promise.reject();
-    return fetch(RELAY + topic, { method: 'POST', body: cmd })
-      .then(function (r) {
+  // Sends through Cinema Wall's own site first (its address isn't tied to your
+  // home's ntfy.sh allowance of 250 messages per 12 hours), then straight to ntfy.sh.
+  function publish(body) {
+    function direct() {
+      return fetch(RELAY + topic, { method: 'POST', body: body }).then(function (r) {
         if (r.status === 429) throw new Error('busy');
         if (!r.ok) throw new Error(r.status);
+      });
+    }
+    return fetch('/api/relay?topic=' + encodeURIComponent(topic), {
+      method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: body,
+    }).then(function (r) { if (!r.ok) throw new Error(r.status); })
+      .catch(function () { return direct(); });
+  }
+
+  function send(cmd, label, retried) {
+    if (!topic) return Promise.reject();
+    return publish(cmd)
+      .then(function () {
         if (label) toast(label);
         setTimeout(poll, 3500); setTimeout(poll, 8000);
       })
@@ -152,7 +165,7 @@
     return new Promise(function (resolve, reject) {
       var timer = setTimeout(function () { delete pending[rq]; reject(new Error('timeout')); }, timeoutMs || 15000);
       pending[rq] = function (data) { clearTimeout(timer); delete pending[rq]; resolve(data); };
-      fetch(RELAY + topic, { method: 'POST', body: JSON.stringify(obj) }).catch(function () {
+      publish(JSON.stringify(obj)).catch(function () {
         clearTimeout(timer); delete pending[rq]; reject(new Error('relay'));
       });
     });
@@ -208,8 +221,8 @@
   }
 
   function poll() {
-    if (!topic) return;
-    fetch(RELAY + topic + '-status/json?poll=1&since=12h')
+    if (!topic) return Promise.resolve();
+    return fetch(RELAY + topic + '-status/json?poll=1&since=12h')
       .then(function (r) { return r.text(); })
       .then(function (text) {
         var latest = null;
@@ -868,7 +881,8 @@
     $('tvbar').classList.remove('hidden');
     loaded = {}; pending = {};
     listen();
-    send('status'); poll();
+    // Only ask the TV for news if what's on the relay is more than 2 minutes old.
+    poll().then(function () { if (!lastAt || Date.now() - lastAt > 120000) send('status'); });
     clearInterval(pollTimer); pollTimer = setInterval(poll, 20000);
     showTab('ai');
   }

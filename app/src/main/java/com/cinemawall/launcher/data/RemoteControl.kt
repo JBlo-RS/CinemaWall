@@ -146,7 +146,7 @@ class RemoteControl(
             lower == "reload" ->
                 if (playerActive) playerCommands.tryEmit("reload") else play(prefs.lastChannel)
             lower == "home" -> open(Intent().putExtra(MainActivity.EXTRA_GO_HOME, true))
-            lower == "status" -> publishStatusNow()
+            lower == "status" -> publishStatusNow(force = true)
             cmd.startsWith("id:") -> play(cmd.removePrefix("id:"))
             lower.startsWith("play:") -> find(cmd.substringAfter(':').trim())?.let { play(it.id) }
         }
@@ -501,11 +501,28 @@ class RemoteControl(
         )
     }
 
+    /**
+     * ntfy.sh lets one home internet connection send only 250 messages per 12 hours
+     * (both Firesticks and a phone on the Wi-Fi share that). Once it says "too many"
+     * (429), messages go through Cinema Wall's own site instead for a while, which
+     * sends them on from a different address.
+     */
+    @Volatile private var viaSiteUntil = 0L
+
     private fun post(topicName: String, body: String) {
         scope.launch(Dispatchers.IO) {
+            if (SystemClock.elapsedRealtime() >= viaSiteUntil) {
+                val code = try {
+                    val req = Request.Builder().url("$RELAY/$topicName")
+                        .post(body.toRequestBody("text/plain".toMediaType())).build()
+                    postHttp.newCall(req).execute().use { it.code }
+                } catch (_: Exception) { -1 }
+                if (code in 200..299) return@launch
+                if (code == 429) viaSiteUntil = SystemClock.elapsedRealtime() + 30 * 60_000L
+            }
             try {
-                val req = Request.Builder().url("$RELAY/$topicName")
-                    .post(body.toRequestBody("text/plain".toMediaType())).build()
+                val req = Request.Builder().url("$SITE/api/relay?topic=$topicName")
+                    .post(body.toRequestBody("text/plain; charset=utf-8".toMediaType())).build()
                 postHttp.newCall(req).execute().close()
             } catch (_: Exception) {
             }
@@ -527,16 +544,17 @@ class RemoteControl(
     private var lastState = ""
     private var lastProg = ""
     private var lastPost = 0L
+    private var lastBody = ""
 
     /**
      * Called by the live player. Channel changes are sent straight away;
-     * state-only changes at most every 20 seconds, to stay within the relay's limits.
+     * state-only changes at most once a minute, to stay within the relay's limits.
      */
     fun publishStatus(now: String, programme: String, state: String) {
         val changedChannel = now != lastNow
         if (!changedChannel && state == lastState && programme == lastProg) return
         val t = SystemClock.elapsedRealtime()
-        if (!changedChannel && t - lastPost < 20_000) {
+        if (!changedChannel && t - lastPost < 60_000) {
             lastState = state; lastProg = programme
             return
         }
@@ -544,9 +562,9 @@ class RemoteControl(
         publishStatusNow()
     }
 
-    fun publishStatusNow() {
+    /** [force]: the phone asked, so answer even if nothing changed. */
+    fun publishStatusNow(force: Boolean = false) {
         if (!prefs.remoteEnabled) return
-        lastPost = SystemClock.elapsedRealtime()
         val s = iptv.state.value
         val favs = JSONArray()
         prefs.favourites.mapNotNull { s.channel(it) }.take(40).forEach { c ->
@@ -559,9 +577,13 @@ class RemoteControl(
             .put("favs", favs)
             .put("ai", true)
             .put("name", tvName)
-            .put("at", System.currentTimeMillis())
-            .toString()
-        post("$topic-status", body)
+        // Skip repeats (e.g. every reconnect) unless asked or 10 minutes have passed.
+        val same = body.toString()
+        val now = SystemClock.elapsedRealtime()
+        if (!force && same == lastBody && now - lastPost < 10 * 60_000L) return
+        lastBody = same
+        lastPost = now
+        post("$topic-status", body.put("at", System.currentTimeMillis()).toString())
     }
 
     companion object {
