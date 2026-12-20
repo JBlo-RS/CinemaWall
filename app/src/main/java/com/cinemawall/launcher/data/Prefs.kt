@@ -35,6 +35,8 @@ class Prefs(context: Context) {
     /** Phone remote through the ntfy.sh relay (off until switched on). */
     var remoteEnabled by boolPref("remote_enabled", false)
     var remoteTopic by stringPref("remote_topic", "")
+    /** What this TV is called on the phone page, e.g. "Living room" (several TVs, one phone). */
+    var tvName by stringPref("tv_name", "")
     /** Optional Vercel AI Remote server URL (keeps the Gemini API key off the TV). */
     var aiServerUrl by stringPref("ai_server_url", "")
     /** Optional direct Google Gemini API key if not using the Vercel server. */

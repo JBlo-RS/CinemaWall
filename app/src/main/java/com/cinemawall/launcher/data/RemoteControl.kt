@@ -70,7 +70,12 @@ class RemoteControl(
     /** The code typed into the phone page, e.g. "K7QM-2XPA-9RTD-B4WN". */
     val code: String get() = topic.removePrefix(PREFIX).uppercase().chunked(4).joinToString("-")
 
-    val pageLink: String get() = "$PAGE#${code}"
+    /** What the phone page calls this TV (Settings › Phone remote). */
+    val tvName: String get() = prefs.tvName.ifBlank { "TV" }
+
+    /** Scanning this adds the TV to the phone page, already named and connected. */
+    val pageLink: String
+        get() = "$PAGE#" + code.replace("-", "") + "&n=" + java.net.URLEncoder.encode(tvName, "UTF-8").replace("+", "%20")
 
     fun newCode() {
         prefs.remoteTopic = newTopic()
@@ -553,6 +558,7 @@ class RemoteControl(
             .put("state", if (playerActive) lastState else "On the Cinema Wall home screen or another app")
             .put("favs", favs)
             .put("ai", true)
+            .put("name", tvName)
             .put("at", System.currentTimeMillis())
             .toString()
         post("$topic-status", body)
@@ -560,7 +566,9 @@ class RemoteControl(
 
     companion object {
         const val RELAY = "https://ntfy.sh"
-        const val PAGE = "https://jblo-rs.github.io/CinemaWall/"
+        /** The phone remote + AI Concierge site (Vercel). The TV's AI uses it too. */
+        const val SITE = "https://cinemawall-vercel-remote.vercel.app"
+        const val PAGE = "$SITE/"
         private const val PREFIX = "cinemawall-"
         private const val MAX_REPLY = 3800
     }

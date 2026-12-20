@@ -21,12 +21,27 @@
     <span class="badge-pill" id="ai-badge">AI Concierge</span>
   </div>
 
+  <!-- Which TV: one phone, every Fire Stick -->
+  <div class="tvbar hidden" id="tvbar"></div>
+
   <!-- Pairing -->
   <section id="pair" class="card hidden">
-    <p>On your TV, open <b>Settings › Phone remote</b>, switch it on, and type the 16-character code shown there.</p>
-    <label for="code">Code from your TV</label>
+    <h2 style="margin:0 0 6px">Add a TV</h2>
+    <p>On the TV, open <b>Settings › Phone remote</b> and switch it on. Point your phone's camera at the QR code there and tap the link — that's it.</p>
+    <p class="muted">Or type the 16-character code shown under the QR code:</p>
+    <label for="code">Code from the TV</label>
     <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
-    <div class="grid"><button class="primary wide" id="savecode">Connect to TV</button></div>
+    <label for="tvname">Name this TV</label>
+    <input id="tvname" autocomplete="off" placeholder="e.g. Living room">
+    <div class="chips" id="namechips">
+      <button class="chip" type="button">Living room</button>
+      <button class="chip" type="button">Bedroom</button>
+      <button class="chip" type="button">Spare room</button>
+    </div>
+    <div class="grid">
+      <button class="primary wide" id="savecode">Add this TV</button>
+      <button class="wide hidden" id="cancelpair">Cancel</button>
+    </div>
   </section>
 
   <div id="app" class="hidden">
@@ -105,7 +120,7 @@
       </div>
       <p class="muted" style="margin-top:16px">
         Commands reach your TV through the free ntfy.sh relay.
-        <a href="#" id="forget">Use a different TV code</a>
+        <a href="#" id="forget">Remove this TV from the phone</a>
       </p>
     </section>
 

@@ -307,7 +307,7 @@ private fun LiveSettings(onOpenGroups: () -> Unit) {
         )
         if (address != null && problem == null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Code to enter on the phone:", color = cw.text2, fontSize = 15.sp)
+                Text("One-time setup PIN for that page:", color = cw.text2, fontSize = 15.sp)
                 Text(server.pin.value, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             }
             Text(
@@ -591,32 +591,76 @@ private fun RemoteSettings() {
     val connected by app.remote.connected.collectAsState()
     Heading(
         "Phone remote",
-        "Change the channel, reload the picture or check what's on from your phone — at home or anywhere else.",
+        "Control this TV from your phone — change channel, browse, and Ask AI. One phone can control all your TVs: " +
+            "give each TV its own name and scan each one's QR code once.",
     )
     ToggleRow("Allow my phone to control the TV from anywhere", prefs.remoteEnabled) {
         prefs.remoteEnabled = it
         if (it) app.remote.start() else app.remote.stop()
     }
     if (prefs.remoteEnabled) {
+        Text("This TV is called", color = cw.text2, fontSize = 15.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("Living room", "Bedroom", "Spare room", "Kitchen").forEach { n ->
+                Chip(n, selected = prefs.tvName == n) {
+                    prefs.tvName = n
+                    app.remote.publishStatusNow() // the phone picks up the new name
+                }
+            }
+        }
         Card {
             Text(
                 if (connected) "✓  Ready — listening for your phone" else "Connecting…",
                 color = if (connected) Color(0xFFB9F2C9) else Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
             )
-            Text("On your phone, open:", color = cw.text2, fontSize = 15.sp)
-            Text(RemoteControl.PAGE, color = cw.accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text("and enter this code:", color = cw.text2, fontSize = 15.sp)
-            Text(app.remote.code, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                QrCode(app.remote.pageLink, Modifier.size(180.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Point your phone's camera at this code and tap the link. " +
+                            "\"${app.remote.tvName}\" is added to your phone remote — nothing to type.",
+                        color = Color.White, fontSize = 16.sp,
+                    )
+                    Text("Or open  ${RemoteControl.SITE.removePrefix("https://")}  and enter:", color = cw.text2, fontSize = 14.sp)
+                    Text(app.remote.code, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                }
+            }
             Text(
-                "Save the page to your phone's home screen. Anyone with the code can change your channel, " +
-                    "so keep it private. Commands go through the free ntfy.sh relay.",
+                "This is the only code you need — Ask AI on the phone and on the TV use it too. " +
+                    "Anyone with it can change your channel, so keep it private.",
                 color = cw.muted, fontSize = 13.sp,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Pill("Make a new code") { app.remote.newCode() }
         }
-        Text("A new code stops any phone using the old one.", color = cw.muted, fontSize = 13.sp)
+        Text("A new code disconnects every phone using the old one.", color = cw.muted, fontSize = 13.sp)
+    }
+}
+
+/** A QR code drawn square by square (black on white, with the quiet border scanners need). */
+@Composable
+private fun QrCode(text: String, modifier: Modifier = Modifier) {
+    val matrix = remember(text) {
+        try {
+            com.google.zxing.qrcode.QRCodeWriter().encode(
+                text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0,
+                mapOf(com.google.zxing.EncodeHintType.MARGIN to 2),
+            )
+        } catch (_: Exception) { null }
+    } ?: return
+    androidx.compose.foundation.Canvas(modifier.clip(RoundedCornerShape(10.dp)).background(Color.White)) {
+        val n = matrix.width
+        val cell = size.minDimension / n
+        for (y in 0 until n) for (x in 0 until n) {
+            if (matrix.get(x, y)) {
+                drawRect(
+                    Color.Black,
+                    topLeft = androidx.compose.ui.geometry.Offset(x * cell, y * cell),
+                    size = androidx.compose.ui.geometry.Size(cell + 0.5f, cell + 0.5f),
+                )
+            }
+        }
     }
 }
 
@@ -630,41 +674,26 @@ private fun AiSettings() {
     var testMessage by remember { mutableStateOf<String?>(null) }
     var testOk by remember { mutableStateOf(false) }
 
-    val server = remember { PhoneSetupServer(prefs, aiOnly = true) { testMessage = null } }
-    DisposableEffect(Unit) {
-        server.start()
-        onDispose { server.stop() }
-    }
-
     Heading(
         "AI Concierge",
-        "Powers the Ask AI tab on your TV. Point it at your Vercel AI Remote (recommended — one Gemini key for phone and TV) or enter a Gemini API key directly.",
+        "Powers Ask AI on the TV and on your phone. It uses Cinema Wall's own AI Remote automatically — nothing to set up, no extra code.",
     )
 
     Card {
-        Text("Easiest: paste it from your phone", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        val problem = server.problem.value
-        val address = server.address
-        val hasNetwork = remember { PhoneSetupServer.localIp() != null }
         Text(
-            when {
-                problem != null -> problem
-                address != null -> "On a phone on the same Wi-Fi, open  $address  to paste your Vercel AI Remote URL or Gemini key."
-                !hasNetwork -> "Connect the stick to Wi-Fi to paste from your phone."
-                else -> "Starting the phone page…"
-            },
-            color = if (problem != null) Color(0xFFFF8A8A) else cw.text2, fontSize = 15.sp,
+            if (prefs.aiServerUrl.isBlank() && prefs.aiApiKey.isBlank()) "✓  Using Cinema Wall AI Remote (automatic)"
+            else "Using your own AI settings below",
+            color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
         )
-        if (address != null && problem == null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Code to enter on the phone:", color = cw.text2, fontSize = 15.sp)
-                Text(server.pin.value, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-            }
-        }
+        Text(
+            "Only change the fields below if you run your own AI server or want to use your own Gemini key. " +
+                "Press Test connection to check it works.",
+            color = cw.text2, fontSize = 15.sp,
+        )
     }
 
     EditableField(
-        "Vercel AI Remote address (recommended)",
+        "Your own AI server address (optional)",
         prefs.aiServerUrl,
         "e.g. https://cinemawall-remote.vercel.app",
     ) {
@@ -673,9 +702,9 @@ private fun AiSettings() {
     }
 
     EditableField(
-        "Or direct Google Gemini API key (optional)",
+        "Or your own Google Gemini API key (optional)",
         prefs.aiApiKey,
-        "Leave blank if using your Vercel AI Remote above",
+        "Leave blank to use Cinema Wall AI Remote",
         secret = true,
     ) {
         prefs.aiApiKey = it

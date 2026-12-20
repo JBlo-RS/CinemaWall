@@ -129,15 +129,21 @@
   }
 
   // ---------- talking to the TV (ntfy.sh) ----------
-  function send(cmd, label) {
+  function send(cmd, label, retried) {
     if (!topic) return Promise.reject();
     return fetch(RELAY + topic, { method: 'POST', body: cmd })
       .then(function (r) {
+        if (r.status === 429) throw new Error('busy');
         if (!r.ok) throw new Error(r.status);
         if (label) toast(label);
         setTimeout(poll, 3500); setTimeout(poll, 8000);
       })
-      .catch(function () { toast('Couldn’t reach the relay — check your signal'); });
+      .catch(function (e) {
+        if (!retried) { setTimeout(function () { send(cmd, label, true); }, 1500); return; }
+        toast(e && e.message === 'busy'
+          ? 'The relay is busy — wait a few seconds and try again'
+          : 'Couldn’t reach the relay — check your signal');
+      });
   }
 
   function ask(obj, timeoutMs) {
@@ -180,6 +186,12 @@
     lastAt = st.at || 0;
     $('age').textContent = lastAt ? 'Updated ' + ago(lastAt) : '';
     tvSupportsAi = Boolean(st.ai);
+    var tv = currentTv();
+    if (tv) {
+      tv.seen = lastAt;
+      if (st.name && st.name !== 'TV' && st.name !== tv.name) tv.name = st.name;
+      saveTvs(); renderTvBar();
+    }
     var pill = $('tv-mode');
     pill.textContent = tvSupportsAi ? 'TV Ready · Fast AI' : 'TV Connected';
     pill.className = 'status-pill ok';
@@ -853,7 +865,8 @@
   // ---------- startup ----------
   function showApp() {
     $('pair').classList.add('hidden'); $('app').classList.remove('hidden'); $('tabs').classList.remove('hidden');
-    loaded = {};
+    $('tvbar').classList.remove('hidden');
+    loaded = {}; pending = {};
     listen();
     send('status'); poll();
     clearInterval(pollTimer); pollTimer = setInterval(poll, 20000);
@@ -862,17 +875,72 @@
   function showPair() {
     clearInterval(pollTimer); if (events) events.close();
     $('app').classList.add('hidden'); $('tabs').classList.add('hidden'); $('pair').classList.remove('hidden');
+    $('tvbar').classList.add('hidden');
+    $('cancelpair').classList.toggle('hidden', !topic);
   }
 
-  var fromLink = toTopic(location.hash.slice(1));
-  if (fromLink) { store('cw_topic', fromLink); history.replaceState(null, '', location.pathname); }
-  topic = fromLink || load('cw_topic');
-  topic ? showApp() : showPair();
+  // ---------- your TVs (one phone, several Fire Sticks) ----------
+  var tvs = [];
+  try { tvs = JSON.parse(load('cw_tvs') || '[]') || []; } catch (e) { tvs = []; }
+  if (!tvs.length && load('cw_topic')) tvs = [{ topic: load('cw_topic'), name: 'My TV' }]; // from before
+  function saveTvs() { store('cw_tvs', JSON.stringify(tvs)); }
+  function currentTv() { for (var i = 0; i < tvs.length; i++) if (tvs[i].topic === topic) return tvs[i]; return null; }
+  function addTv(t, name) {
+    var tv = null;
+    for (var i = 0; i < tvs.length; i++) if (tvs[i].topic === t) tv = tvs[i];
+    if (!tv) { tv = { topic: t, name: name || ('TV ' + (tvs.length + 1)) }; tvs.push(tv); }
+    else if (name) tv.name = name;
+    saveTvs();
+    return tv;
+  }
+  function useTv(t) {
+    topic = t; store('cw_topic', t);
+    $('now').textContent = 'Checking…'; $('prog').textContent = ''; $('state').textContent = ''; $('age').textContent = '';
+    $('tv-mode').textContent = 'Connecting'; $('tv-mode').className = 'status-pill';
+    lastAt = 0;
+    renderTvBar(); showApp();
+  }
+  function renderTvBar() {
+    var bar = $('tvbar'); bar.innerHTML = '';
+    bar.classList.toggle('hidden', !topic);
+    tvs.forEach(function (tv) {
+      var b = el('button', 'chip' + (tv.topic === topic ? ' on' : ''));
+      var fresh = tv.seen && (Date.now() - tv.seen < 15 * 60 * 1000);
+      b.appendChild(el('span', 'dot' + (fresh ? ' ok' : '')));
+      b.appendChild(document.createTextNode(tv.name));
+      b.addEventListener('click', function () { if (tv.topic !== topic) useTv(tv.topic); });
+      bar.appendChild(b);
+    });
+    var add = el('button', 'chip', '+ Add TV');
+    add.addEventListener('click', function () { showPair(); });
+    bar.appendChild(add);
+  }
 
+  // A scanned QR code / link looks like  #K7QM2XPA9RTDB4WN&n=Living%20room
+  var hash = location.hash.slice(1), linkName = '';
+  var nameAt = hash.indexOf('&n=');
+  if (nameAt >= 0) { try { linkName = decodeURIComponent(hash.slice(nameAt + 3)); } catch (e) {} hash = hash.slice(0, nameAt); }
+  var fromLink = toTopic(hash);
+  if (fromLink) {
+    addTv(fromLink, linkName && linkName !== 'TV' ? linkName : '');
+    history.replaceState(null, '', location.pathname);
+    if (linkName) setTimeout(function () { toast('Added ' + linkName); }, 400);
+  }
+  var saved = load('cw_topic');
+  topic = fromLink || (currentTvFor(saved) ? saved : (tvs[0] && tvs[0].topic)) || null;
+  function currentTvFor(t) { for (var i = 0; i < tvs.length; i++) if (tvs[i].topic === t) return true; return false; }
+  if (topic) { store('cw_topic', topic); renderTvBar(); showApp(); } else showPair();
+
+  document.querySelectorAll('#namechips .chip').forEach(function (b) {
+    b.addEventListener('click', function () { $('tvname').value = b.textContent; });
+  });
+  $('cancelpair').addEventListener('click', function () { if (topic) { renderTvBar(); showApp(); } });
   $('savecode').addEventListener('click', function () {
     var t = toTopic($('code').value);
     if (!t) { toast('That code should be 16 letters and numbers'); return; }
-    topic = t; store('cw_topic', t); showApp();
+    addTv(t, $('tvname').value.trim());
+    $('code').value = ''; $('tvname').value = '';
+    useTv(t);
   });
   $('prev').addEventListener('click', function () { send('prev', 'Previous channel'); });
   $('next').addEventListener('click', function () { send('next', 'Next channel'); });
@@ -882,7 +950,13 @@
   function go() { var q = $('q').value.trim(); if (!q) return; send('play:' + q, 'Switching to ' + q); $('q').blur(); }
   $('go').addEventListener('click', go);
   $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
-  $('forget').addEventListener('click', function (e) { e.preventDefault(); store('cw_topic', null); topic = null; showPair(); });
+  $('forget').addEventListener('click', function (e) {
+    e.preventDefault();
+    var tv = currentTv();
+    if (!confirm('Remove ' + (tv ? tv.name : 'this TV') + ' from this phone?')) return;
+    tvs = tvs.filter(function (x) { return x.topic !== topic; }); saveTvs();
+    if (tvs.length) useTv(tvs[0].topic); else { store('cw_topic', null); topic = null; showPair(); }
+  });
   setInterval(function () { if (lastAt) $('age').textContent = 'Updated ' + ago(lastAt); }, 30000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && topic) { listen(); poll(); } });
 })();

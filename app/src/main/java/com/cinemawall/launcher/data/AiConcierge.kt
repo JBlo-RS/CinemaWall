@@ -59,11 +59,20 @@ class AiConcierge(
 
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
+    /**
+     * The AI server: the one typed in Settings, otherwise Cinema Wall's own
+     * Vercel site (the phone remote's), unless only a Gemini key was given.
+     */
+    private val serverUrl: String
+        get() = AiLogic.normalizeServerUrl(prefs.aiServerUrl).ifEmpty {
+            if (prefs.aiApiKey.isBlank()) RemoteControl.SITE else ""
+        }
+
     val isConfigured: Boolean
-        get() = AiLogic.normalizeServerUrl(prefs.aiServerUrl).isNotEmpty() || prefs.aiApiKey.isNotBlank()
+        get() = serverUrl.isNotEmpty() || prefs.aiApiKey.isNotBlank()
 
     val usingServer: Boolean
-        get() = AiLogic.normalizeServerUrl(prefs.aiServerUrl).isNotEmpty()
+        get() = serverUrl.isNotEmpty()
 
     suspend fun ask(query: String): Result<AiResults> = withContext(Dispatchers.IO) {
         try {
@@ -167,7 +176,7 @@ class AiConcierge(
 
     suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val server = AiLogic.normalizeServerUrl(prefs.aiServerUrl)
+            val server = serverUrl
             if (server.isNotEmpty()) {
                 val req = Request.Builder().url("$server/api/health").get().build()
                 http.newCall(req).execute().use { resp ->
@@ -196,7 +205,7 @@ class AiConcierge(
     }
 
     private fun fetchPlan(query: String, nowIso: String): AiLogic.Plan {
-        val server = AiLogic.normalizeServerUrl(prefs.aiServerUrl)
+        val server = serverUrl
         if (server.isNotEmpty()) {
             val reqBody = JSONObject()
                 .put("action", "plan")
@@ -238,7 +247,7 @@ class AiConcierge(
             )
         }
         val validIds = snapshot.map { it.id }.toSet()
-        val server = AiLogic.normalizeServerUrl(prefs.aiServerUrl)
+        val server = serverUrl
         if (server.isNotEmpty()) {
             val reqBody = JSONObject()
                 .put("action", "rankLive")
