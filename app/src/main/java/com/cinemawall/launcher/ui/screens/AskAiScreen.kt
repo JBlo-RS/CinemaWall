@@ -164,17 +164,7 @@ fun AskAiScreen(nav: Navigator) {
         onSearch = { nav.go(Route.Search) },
         onSettings = { nav.go(Route.Settings) },
     ) {
-        Column(
-            Modifier.fillMaxSize()
-                .padding(start = 74.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)
-                .focusProperties {
-                    exit = { dir ->
-                        if (dir == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
-                        else FocusRequester.Default
-                    }
-                }
-                .focusGroup(),
-        ) {
+        Column(Modifier.fillMaxSize().padding(start = 80.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)) {
             Text("Ask AI", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(16.dp))
 
@@ -241,6 +231,7 @@ fun AskAiScreen(nav: Navigator) {
                         Modifier
                             .weight(1f)
                             .height(52.dp)
+                            .focusProperties { up = bannerFocus ?: FocusRequester.Cancel }
                             .onFocusChanged { boxFocused = it.isFocused }
                             .tvFocusable(RoundedCornerShape(16.dp), scale = 1.01f) { editing = true }
                             .background(if (boxFocused) cw.surface2 else cw.surface)

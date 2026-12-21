@@ -66,6 +66,7 @@ import com.cinemawall.launcher.ui.EmptyNote
 import com.cinemawall.launcher.ui.GlassMetaPill
 import com.cinemawall.launcher.ui.LiveBadge
 import com.cinemawall.launcher.ui.LocalCw
+import com.cinemawall.launcher.ui.LocalRailFocus
 import com.cinemawall.launcher.ui.LocalUpdateBannerFocus
 import com.cinemawall.launcher.ui.Navigator
 import com.cinemawall.launcher.ui.Pill
@@ -202,17 +203,11 @@ fun LiveScreen(nav: Navigator) {
         onSearch = { nav.go(Route.Search) },
         onSettings = { nav.go(Route.Settings) },
     ) {
+        val railFocus = LocalRailFocus.current
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Column(
                 Modifier.fillMaxSize()
-                    .padding(start = 74.dp, end = 36.dp, top = 24.dp, bottom = 16.dp)
-                    .focusProperties {
-                        exit = { dir ->
-                            if (dir == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
-                            else FocusRequester.Default
-                        }
-                    }
-                    .focusGroup(),
+                    .padding(start = 80.dp, end = 36.dp, top = 24.dp, bottom = 16.dp),
             ) {
                 if (iptv.channels.isEmpty()) {
                     EmptyNote(
@@ -346,6 +341,8 @@ fun LiveScreen(nav: Navigator) {
                                         now = now,
                                         offsetMin = offsetMin,
                                         isPlaying = previewChannel?.id == c.id,
+                                        isTopRow = i == 0,
+                                        bannerFocus = bannerFocus,
                                         focus = if (i == focusIdx) firstFocus else null,
                                         shiftFocus = if (i == focusIdx) shiftFocus else null,
                                         shiftDir = shiftDir,
@@ -376,7 +373,7 @@ fun LiveScreen(nav: Navigator) {
                 }
             }
 
-            // ----- Instant Groups & Quick Actions Drawer (opens via ≡ Menu from ANY row!) -----
+            // ----- Instant Groups & Quick Actions Drawer (opens via ◀ on logo or ≡ Menu from ANY row!) -----
             if (showGroupMenu) {
                 Box(Modifier.fillMaxSize().background(Color(0x99000000))) {
                     LiveGroupsDrawer(
@@ -384,7 +381,11 @@ fun LiveScreen(nav: Navigator) {
                         currentGroup = group,
                         focusedChannel = focusedChannel,
                         isFav = focusedChannel != null && prefs.isFavourite(focusedChannel.id),
-                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 76.dp, top = 24.dp, bottom = 24.dp),
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 82.dp, top = 24.dp, bottom = 24.dp),
+                        onOpenSidebar = {
+                            showGroupMenu = false
+                            try { railFocus?.requestFocus() } catch (_: Exception) {}
+                        },
                         onWatchFullScreen = {
                             showGroupMenu = false
                             focusedChannel?.let { nav.go(Route.PlayLive(it.id)) }
@@ -415,6 +416,7 @@ private fun LiveGroupsDrawer(
     focusedChannel: Channel?,
     isFav: Boolean,
     modifier: Modifier = Modifier,
+    onOpenSidebar: () -> Unit,
     onWatchFullScreen: () -> Unit,
     onToggleFav: () -> Unit,
     onPickGroup: (String) -> Unit,
@@ -428,6 +430,14 @@ private fun LiveGroupsDrawer(
         modifier
             .width(370.dp)
             .fillMaxHeight()
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown &&
+                    e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+                ) {
+                    onOpenSidebar()
+                    true
+                } else false
+            }
             .clip(RoundedCornerShape(20.dp))
             .background(Color(0xF2101118))
             .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(20.dp))
@@ -504,6 +514,8 @@ private fun NexEpgRow(
     now: Long,
     offsetMin: Int,
     isPlaying: Boolean,
+    isTopRow: Boolean,
+    bannerFocus: FocusRequester?,
     focus: FocusRequester?,
     shiftFocus: FocusRequester?,
     shiftDir: Int,
@@ -523,6 +535,7 @@ private fun NexEpgRow(
         Row(
             Modifier.width(CHANNEL_COL.dp).fillMaxHeight()
                 .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+                .then(if (isTopRow) Modifier.focusProperties { up = bannerFocus ?: FocusRequester.Cancel } else Modifier)
                 .onFocusChanged { chFocused = it.isFocused }
                 .onPreviewKeyEvent { e ->
                     // Samsung One Remote & any CEC remote: pressing Left from the channel logo

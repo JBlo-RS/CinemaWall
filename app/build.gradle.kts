@@ -12,8 +12,8 @@ android {
         applicationId = "com.cinemawall.launcher"
         minSdk = 22
         targetSdk = 34
-        versionCode = 30
-        versionName = "0.9.6"
+        versionCode = 31
+        versionName = "0.9.7"
     }
 
     // Release builds are signed with a key kept outside the repository: CI

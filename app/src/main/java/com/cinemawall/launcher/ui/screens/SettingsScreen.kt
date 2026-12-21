@@ -164,10 +164,8 @@ fun SettingsScreen(nav: Navigator) {
             }
             Column(
                 Modifier.weight(1f)
-                    // Pressing Right from the menu always lands at the top of the page;
-                    // pressing Up at the top goes to the update bar if showing, otherwise nowhere.
+                    // Pressing Up at the top goes to the update bar if showing, otherwise nowhere.
                     .focusProperties {
-                        enter = { paneTopFocus }
                         exit = { direction ->
                             if (direction == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
                             else FocusRequester.Default

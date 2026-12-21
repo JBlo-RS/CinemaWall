@@ -95,6 +95,7 @@ import com.cinemawall.launcher.ui.EmptyNote
 import com.cinemawall.launcher.ui.GlassActionPill
 import com.cinemawall.launcher.ui.GlassMetaPill
 import com.cinemawall.launcher.ui.LocalCw
+import com.cinemawall.launcher.ui.LocalRailFocus
 import com.cinemawall.launcher.ui.LocalUpdateBannerFocus
 import com.cinemawall.launcher.ui.Navigator
 import com.cinemawall.launcher.ui.PosterCard
@@ -189,8 +190,9 @@ fun MoviesScreen(nav: Navigator) {
     // ◀ from the first poster of any row opens the genres list (like Live TV's groups).
     var showGroups by remember { mutableStateOf(false) }
     BackHandler(enabled = showGroups) {
-        showGroups = false
         focusTarget = focusedIdx
+        try { first.requestFocus() } catch (_: Exception) {}
+        showGroups = false
         refocus++
     }
 
@@ -213,17 +215,8 @@ fun MoviesScreen(nav: Navigator) {
             if (featured != null) {
                 FullBleedBackdrop(featMeta?.backdrop ?: featured.poster, featured.title)
             }
-            Column(
-                Modifier.fillMaxSize()
-                    .padding(start = 74.dp, end = 36.dp, top = 34.dp, bottom = 18.dp)
-                    .focusProperties {
-                        exit = { dir ->
-                            if (dir == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
-                            else FocusRequester.Default
-                        }
-                    }
-                    .focusGroup(),
-            ) {
+            val railFocus = LocalRailFocus.current
+            Column(Modifier.fillMaxSize().padding(start = 80.dp, end = 36.dp, top = 34.dp, bottom = 18.dp)) {
                 if (lib.movies == 0) {
                     Text("Movies", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(18.dp))
@@ -273,7 +266,10 @@ fun MoviesScreen(nav: Navigator) {
                                     selected = g == group,
                                     modifier = Modifier
                                         .rowFocusItem(groupRF, idx)
-                                        .focusProperties { up = bannerFocus ?: FocusRequester.Cancel },
+                                        .focusProperties {
+                                            up = bannerFocus ?: FocusRequester.Cancel
+                                            if (idx == 0 && railFocus != null) left = railFocus
+                                        },
                                 ) {
                                     group = g
                                     nav.movieGroup = g
@@ -331,6 +327,10 @@ fun MoviesScreen(nav: Navigator) {
                             nav.movieGroup = g
                         }
                     },
+                    onOpenSidebar = {
+                        showGroups = false
+                        try { railFocus?.requestFocus() } catch (_: Exception) {}
+                    },
                     onLeave = { showGroups = false },
                 )
             }
@@ -385,8 +385,9 @@ fun SeriesScreen(nav: Navigator) {
     // ◀ from the first poster of any row opens the genres list (like Live TV's groups).
     var showGroups by remember { mutableStateOf(false) }
     BackHandler(enabled = showGroups) {
-        showGroups = false
         focusTarget = focusedIdx
+        try { first.requestFocus() } catch (_: Exception) {}
+        showGroups = false
         refocus++
     }
 
@@ -409,17 +410,8 @@ fun SeriesScreen(nav: Navigator) {
             if (featured != null) {
                 FullBleedBackdrop(featMeta?.backdrop ?: featured.poster, featured.title)
             }
-            Column(
-                Modifier.fillMaxSize()
-                    .padding(start = 74.dp, end = 36.dp, top = 34.dp, bottom = 18.dp)
-                    .focusProperties {
-                        exit = { dir ->
-                            if (dir == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
-                            else FocusRequester.Default
-                        }
-                    }
-                    .focusGroup(),
-            ) {
+            val railFocus = LocalRailFocus.current
+            Column(Modifier.fillMaxSize().padding(start = 80.dp, end = 36.dp, top = 34.dp, bottom = 18.dp)) {
                 if (lib.series == 0) {
                     Text("Series", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(18.dp))
@@ -468,7 +460,10 @@ fun SeriesScreen(nav: Navigator) {
                                     selected = g == group,
                                     modifier = Modifier
                                         .rowFocusItem(groupRF, idx)
-                                        .focusProperties { up = bannerFocus ?: FocusRequester.Cancel },
+                                        .focusProperties {
+                                            up = bannerFocus ?: FocusRequester.Cancel
+                                            if (idx == 0 && railFocus != null) left = railFocus
+                                        },
                                 ) {
                                     group = g
                                     nav.seriesGroup = g
@@ -526,6 +521,10 @@ fun SeriesScreen(nav: Navigator) {
                             nav.seriesGroup = g
                         }
                     },
+                    onOpenSidebar = {
+                        showGroups = false
+                        try { railFocus?.requestFocus() } catch (_: Exception) {}
+                    },
                     onLeave = { showGroups = false },
                 )
             }
@@ -541,6 +540,7 @@ private fun VodGroupsDrawer(
     groups: List<String>,
     currentGroup: String,
     onPick: (String) -> Unit,
+    onOpenSidebar: () -> Unit,
     onLeave: () -> Unit,
 ) {
     val activeIdx = groups.indexOf(currentGroup).coerceAtLeast(0)
@@ -552,15 +552,19 @@ private fun VodGroupsDrawer(
         Column(
             Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 76.dp, top = 24.dp, bottom = 24.dp)
+                .padding(start = 82.dp, top = 24.dp, bottom = 24.dp)
                 .width(370.dp)
                 .fillMaxHeight()
-                // ◀ again moves on to the side menu (closing this); other directions stay here.
-                .onFocusChanged { if (it.hasFocus) hadFocus = true else if (hadFocus) onLeave() }
-                .focusProperties {
-                    exit = { dir -> if (dir == FocusDirection.Left) FocusRequester.Default else FocusRequester.Cancel }
+                // ◀ again moves directly to the active tab in the side menu (closing this).
+                .onPreviewKeyEvent { e ->
+                    if (e.type == KeyEventType.KeyDown &&
+                        e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+                    ) {
+                        onOpenSidebar()
+                        true
+                    } else false
                 }
-                .focusGroup()
+                .onFocusChanged { if (it.hasFocus) hadFocus = true else if (hadFocus) onLeave() }
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color(0xF2101118))
                 .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(20.dp))

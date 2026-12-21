@@ -522,6 +522,8 @@ private fun RailIcon(glyph: RailGlyph, tint: Color) {
     }
 }
 
+val LocalRailFocus = androidx.compose.runtime.staticCompositionLocalOf<FocusRequester?> { null }
+
 /**
  * True full-bleed NexTV shell: artwork fills 100% of the screen behind a
  * whisper-thin floating left icon rail that expands cleanly only when focused.
@@ -541,7 +543,8 @@ fun AppShell(
     val cw = LocalCw.current
     val now = rememberNow()
     var railExpanded by remember { mutableStateOf(false) }
-    val railWidth by animateDpAsState(if (railExpanded) 200.dp else 64.dp, label = "railW")
+    var snapToActiveTick by remember { mutableStateOf(0) }
+    val railWidth by animateDpAsState(if (railExpanded) 208.dp else 72.dp, label = "railW")
 
     val searchReq = remember { FocusRequester() }
     val askReq = remember { FocusRequester() }
@@ -563,48 +566,58 @@ fun AppShell(
         else -> homeReq
     }
 
-    Box(Modifier.fillMaxSize().background(cw.base)) {
-        // Full-bleed content spans 100% edge-to-edge
-        content()
-
-        // Subtle floating clock in top-right
-        if (showClock) {
-            Text(
-                clock(now),
-                color = Color(0xCCFFFFFF),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 32.dp),
-            )
+    LaunchedEffect(snapToActiveTick) {
+        if (snapToActiveTick > 0) {
+            try { activeReq.requestFocus() } catch (_: Exception) {}
         }
+    }
 
-        // Whisper-thin transparent rail (expands into frosted glass only when focused)
-        Column(
-            Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxHeight()
-                .width(railWidth)
-                .background(
-                    if (railExpanded) Brush.horizontalGradient(listOf(Color(0xF5050508), Color(0xE00A0B10)))
-                    else Brush.horizontalGradient(listOf(Color(0xC8000000), Color.Transparent))
+    androidx.compose.runtime.CompositionLocalProvider(LocalRailFocus provides activeReq) {
+        Box(Modifier.fillMaxSize().background(cw.base)) {
+            // Full-bleed content spans 100% edge-to-edge
+            content()
+
+            // Subtle floating clock in top-right
+            if (showClock) {
+                Text(
+                    clock(now),
+                    color = Color(0xCCFFFFFF),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 32.dp),
                 )
-                .focusProperties { enter = { activeReq } }
-                .focusGroup()
-                .onFocusChanged { railExpanded = it.hasFocus }
-                .padding(vertical = 26.dp, horizontal = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Spacer(Modifier.height(10.dp))
-            RailItem(RailGlyph.Search, "Search", selected = activeSearch, expanded = railExpanded, modifier = Modifier.focusRequester(searchReq), onClick = onSearch)
-            RailItem(RailGlyph.Ask, "Ask AI", selected = current == Tab.Ask, expanded = railExpanded, modifier = Modifier.focusRequester(askReq)) { onTab(Tab.Ask) }
-            Spacer(Modifier.height(8.dp))
-            RailItem(RailGlyph.Home, "Home", selected = current == Tab.Home, expanded = railExpanded, modifier = Modifier.focusRequester(homeReq)) { onTab(Tab.Home) }
-            RailItem(RailGlyph.Live, "Live TV", selected = current == Tab.Live, expanded = railExpanded, modifier = Modifier.focusRequester(liveReq)) { onTab(Tab.Live) }
-            RailItem(RailGlyph.Movies, "Movies", selected = current == Tab.Movies, expanded = railExpanded, modifier = Modifier.focusRequester(moviesReq)) { onTab(Tab.Movies) }
-            RailItem(RailGlyph.Series, "Series", selected = current == Tab.Series, expanded = railExpanded, modifier = Modifier.focusRequester(seriesReq)) { onTab(Tab.Series) }
-            RailItem(RailGlyph.Apps, "Apps", selected = current == Tab.Apps, expanded = railExpanded, modifier = Modifier.focusRequester(appsReq)) { onTab(Tab.Apps) }
-            Spacer(Modifier.weight(1f))
-            RailItem(RailGlyph.Settings, "Settings", selected = false, expanded = railExpanded, modifier = Modifier.focusRequester(settingsReq), onClick = onSettings)
+            }
+
+            // Whisper-thin transparent rail (expands into frosted glass only when focused)
+            Column(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .width(railWidth)
+                    .background(
+                        if (railExpanded) Brush.horizontalGradient(listOf(Color(0xF5050508), Color(0xE00A0B10)))
+                        else Brush.horizontalGradient(listOf(Color(0xC8000000), Color.Transparent))
+                    )
+                    .onFocusChanged { state ->
+                        val entering = !railExpanded && state.hasFocus
+                        railExpanded = state.hasFocus
+                        if (entering) snapToActiveTick++
+                    }
+                    .padding(vertical = 26.dp, horizontal = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Spacer(Modifier.height(10.dp))
+                RailItem(RailGlyph.Search, "Search", selected = activeSearch, expanded = railExpanded, modifier = Modifier.focusRequester(searchReq), onClick = onSearch)
+                RailItem(RailGlyph.Ask, "Ask AI", selected = current == Tab.Ask, expanded = railExpanded, modifier = Modifier.focusRequester(askReq)) { onTab(Tab.Ask) }
+                Spacer(Modifier.height(8.dp))
+                RailItem(RailGlyph.Home, "Home", selected = current == Tab.Home, expanded = railExpanded, modifier = Modifier.focusRequester(homeReq)) { onTab(Tab.Home) }
+                RailItem(RailGlyph.Live, "Live TV", selected = current == Tab.Live, expanded = railExpanded, modifier = Modifier.focusRequester(liveReq)) { onTab(Tab.Live) }
+                RailItem(RailGlyph.Movies, "Movies", selected = current == Tab.Movies, expanded = railExpanded, modifier = Modifier.focusRequester(moviesReq)) { onTab(Tab.Movies) }
+                RailItem(RailGlyph.Series, "Series", selected = current == Tab.Series, expanded = railExpanded, modifier = Modifier.focusRequester(seriesReq)) { onTab(Tab.Series) }
+                RailItem(RailGlyph.Apps, "Apps", selected = current == Tab.Apps, expanded = railExpanded, modifier = Modifier.focusRequester(appsReq)) { onTab(Tab.Apps) }
+                Spacer(Modifier.weight(1f))
+                RailItem(RailGlyph.Settings, "Settings", selected = false, expanded = railExpanded, modifier = Modifier.focusRequester(settingsReq), onClick = onSettings)
+            }
         }
     }
 }
@@ -637,13 +650,16 @@ private fun RailItem(
             .onFocusChanged { focused = it.isFocused }
             .tvFocusable(RoundedCornerShape(10.dp), scale = 1.03f, ring = false, onClick = onClick)
             .background(bg)
-            .padding(horizontal = 9.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.width(2.5.dp).height(18.dp).clip(RoundedCornerShape(2.dp)).background(if (selected && !focused) cw.accent else Color.Transparent))
-        RailIcon(glyph, fg)
+        Box(Modifier.width(3.dp).height(18.dp).clip(RoundedCornerShape(2.dp)).background(if (selected && !focused) cw.accent else Color.Transparent))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            RailIcon(glyph, fg)
+        }
         if (expanded) {
+            Spacer(Modifier.width(12.dp))
             Text(
                 label, color = fg, fontSize = 14.sp,
                 fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,

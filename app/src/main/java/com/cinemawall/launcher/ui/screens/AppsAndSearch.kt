@@ -123,16 +123,7 @@ fun AppsScreen(nav: Navigator) {
         onSettings = { nav.go(Route.Settings) },
     ) {
         Box(Modifier.fillMaxSize()) {
-            Column(
-                Modifier.fillMaxSize()
-                    .padding(start = 74.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)
-                    .focusProperties {
-                        exit = { dir ->
-                            if (dir == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
-                            else FocusRequester.Default
-                        }
-                    },
-            ) {
+            Column(Modifier.fillMaxSize().padding(start = 80.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)) {
                 Text("Apps", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.height(18.dp))
                 LazyVerticalGrid(
@@ -156,7 +147,9 @@ fun AppsScreen(nav: Navigator) {
                         LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             itemsIndexed(dock, key = { _, a -> "dock-" + a.packageName }) { i, a ->
                                 LabelledApp(
-                                    a, if (i == 0) Modifier.focusRequester(first) else Modifier,
+                                    a,
+                                    (if (i == 0) Modifier.focusRequester(first) else Modifier)
+                                        .focusProperties { up = bannerFocus ?: FocusRequester.Cancel },
                                     onMenu = { menuFor = a },
                                 ) { app.apps.launch(a) }
                             }
@@ -306,7 +299,7 @@ fun SearchScreen(nav: Navigator) {
     ) {
         Column(
             Modifier.fillMaxSize()
-                .padding(start = 74.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)
+                .padding(start = 80.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)
                 .onPreviewKeyEvent { e ->
                     // Let hardware keyboards (tablet/computer/Bluetooth) type directly anywhere on Search
                     if (fieldFocused || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -330,12 +323,6 @@ fun SearchScreen(nav: Navigator) {
                                 true
                             } else false
                         }
-                    }
-                }
-                .focusProperties {
-                    exit = { dir ->
-                        if (dir == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
-                        else FocusRequester.Default
                     }
                 },
         ) {
