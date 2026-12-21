@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,7 +38,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +51,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -62,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemawall.launcher.BuildConfig
 import com.cinemawall.launcher.CinemaWallApp
-import com.cinemawall.launcher.data.AiLogic
 import com.cinemawall.launcher.data.ChannelFilter
 import com.cinemawall.launcher.data.PhoneSetupServer
 import com.cinemawall.launcher.data.RemoteControl
@@ -80,10 +82,9 @@ import com.cinemawall.launcher.ui.clock
 import com.cinemawall.launcher.ui.rememberNow
 import com.cinemawall.launcher.ui.tvFocusable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private enum class Section(val label: String) {
-    Live("Live TV & guide"), Groups("Channel groups"), Home("Home screen"), HomeButton("Home button"), Remote("Phone remote"), Ai("AI Concierge"), Apps("Apps"), About("Updates & About")
+    Live("Live TV & guide"), Groups("Channel groups"), Home("Home screen"), HomeButton("Home button"), Remote("Phone remote"), Apps("Apps"), About("Updates & About")
 }
 
 @Composable
@@ -111,6 +112,16 @@ fun SettingsScreen(nav: Navigator) {
             section = target
         }
         val bannerFocus = LocalUpdateBannerFocus.current
+        val paneScroll = remember(section) { ScrollState(0) }
+        val paneTopFocus = remember(section) { FocusRequester() }
+        var enterPaneTick by remember { mutableIntStateOf(0) }
+        LaunchedEffect(section, enterPaneTick) {
+            if (enterPaneTick > 0) {
+                paneScroll.scrollTo(0)
+                delay(35)
+                try { paneTopFocus.requestFocus() } catch (_: Exception) {}
+            }
+        }
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
             Column(Modifier.width(280.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Section.entries.forEachIndexed { i, s ->
@@ -120,7 +131,19 @@ fun SettingsScreen(nav: Navigator) {
                         Modifier.fillMaxWidth().height(50.dp)
                             .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                             .onFocusChanged { focused = it.isFocused; if (it.isFocused) hovered = s }
-                            .tvFocusable(RoundedCornerShape(14.dp), scale = 1.03f, ring = false) { section = s }
+                            .onPreviewKeyEvent { e ->
+                                if (e.type == KeyEventType.KeyDown &&
+                                    e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                                ) {
+                                    section = s
+                                    enterPaneTick++
+                                    true
+                                } else false
+                            }
+                            .tvFocusable(RoundedCornerShape(14.dp), scale = 1.03f, ring = false) {
+                                section = s
+                                enterPaneTick++
+                            }
                             .background(
                                 when {
                                     focused -> Color.White
@@ -141,27 +164,27 @@ fun SettingsScreen(nav: Navigator) {
             }
             Column(
                 Modifier.weight(1f)
-                    // Pressing Up at the top of a page goes to the update bar if it's
-                    // showing, otherwise nowhere (it used to jump into the side menu).
+                    // Pressing Right from the menu always lands at the top of the page;
+                    // pressing Up at the top goes to the update bar if showing, otherwise nowhere.
                     .focusProperties {
+                        enter = { paneTopFocus }
                         exit = { direction ->
                             if (direction == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
                             else FocusRequester.Default
                         }
                     }
                     .focusGroup()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(paneScroll),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 when (section) {
-                    Section.Live -> LiveSettings { section = Section.Groups }
-                    Section.Groups -> GroupSettings()
-                    Section.Home -> HomeSettings()
-                    Section.HomeButton -> HomeButtonSettings()
-                    Section.Remote -> RemoteSettings()
-                    Section.Ai -> AiSettings()
-                    Section.Apps -> AppsSettings()
-                    Section.About -> AboutSettings()
+                    Section.Live -> LiveSettings(paneTopFocus) { section = Section.Groups }
+                    Section.Groups -> GroupSettings(paneTopFocus)
+                    Section.Home -> HomeSettings(paneTopFocus)
+                    Section.HomeButton -> HomeButtonSettings(paneTopFocus)
+                    Section.Remote -> RemoteSettings(paneTopFocus)
+                    Section.Apps -> AppsSettings(paneTopFocus)
+                    Section.About -> AboutSettings(paneTopFocus)
                 }
             }
         }
@@ -185,11 +208,11 @@ private fun Card(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+fun ToggleRow(label: String, value: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     val cw = LocalCw.current
     var focused by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().height(60.dp)
+        modifier.fillMaxWidth().height(60.dp)
             .onFocusChanged { focused = it.isFocused }
             .tvFocusable(RoundedCornerShape(14.dp), scale = 1.02f) { onChange(!value) }
             .background(if (focused) cw.surface2 else cw.surface)
@@ -278,7 +301,7 @@ private fun EditableField(label: String, value: String, placeholder: String, sec
 }
 
 @Composable
-private fun LiveSettings(onOpenGroups: () -> Unit) {
+private fun LiveSettings(topFocus: FocusRequester, onOpenGroups: () -> Unit) {
     val app = CinemaWallApp.instance
     val prefs = app.prefs
     val cw = LocalCw.current
@@ -321,7 +344,7 @@ private fun LiveSettings(onOpenGroups: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("How your provider gave you access", color = cw.text2, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Chip("Xtream Codes login", prefs.isXtream) {
+            Chip("Xtream Codes login", prefs.isXtream, Modifier.focusRequester(topFocus)) {
                 if (!prefs.isXtream) { prefs.sourceType = "xtream"; if (prefs.hasSource) app.iptv.refresh() }
             }
             Chip("M3U playlist link", !prefs.isXtream) {
@@ -408,7 +431,6 @@ private fun LiveSettings(onOpenGroups: () -> Unit) {
 
     Spacer(Modifier.height(4.dp))
     ToggleRow("English films & series only (hide foreign-language tags)", prefs.englishVodOnly) { prefs.englishVodOnly = it }
-    ToggleRow("Show live channels on Home", prefs.showLiveOnHome) { prefs.showLiveOnHome = it }
     ToggleRow("Start on last channel when the TV turns on", prefs.startOnLastChannel) { prefs.startOnLastChannel = it }
     ToggleRow("Hide channels with no guide", prefs.hideNoGuide) { prefs.hideNoGuide = it }
     if (prefs.isXtream) {
@@ -420,7 +442,7 @@ private fun LiveSettings(onOpenGroups: () -> Unit) {
 }
 
 @Composable
-private fun GroupSettings() {
+private fun GroupSettings(topFocus: FocusRequester) {
     val app = CinemaWallApp.instance
     val prefs = app.prefs
     val cw = LocalCw.current
@@ -434,7 +456,7 @@ private fun GroupSettings() {
         Text("No channel groups yet — add your IPTV details under Live TV & guide.", color = cw.muted, fontSize = 15.sp)
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Pill("Show all") {
+            Pill("Show all", Modifier.focusRequester(topFocus)) {
                 prefs.setHiddenGroups(prefs.hiddenGroups - iptv.allGroups.toSet())
                 app.iptv.applyFilters()
             }
@@ -460,17 +482,18 @@ private fun GroupSettings() {
 }
 
 @Composable
-private fun HomeSettings() {
+private fun HomeSettings(topFocus: FocusRequester) {
     val app = CinemaWallApp.instance
     val prefs = app.prefs
     val cw = LocalCw.current
     Heading("Home screen", "Pick a colour theme. Your dock of apps is arranged from the Apps tab.")
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Themes.forEach { t ->
+        Themes.forEachIndexed { idx, t ->
             val selected = prefs.theme == t.name
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     Modifier.fillMaxWidth().height(110.dp)
+                        .then(if (idx == 0) Modifier.focusRequester(topFocus) else Modifier)
                         .tvFocusable(RoundedCornerShape(14.dp)) { prefs.theme = t.name }
                         .border(if (selected) 3.dp else 0.dp, if (selected) t.accent else Color.Transparent, RoundedCornerShape(14.dp))
                 ) {
@@ -486,52 +509,7 @@ private fun HomeSettings() {
     Pill("Reset the app dock to default") { prefs.resetPinned() }
 
     Spacer(Modifier.height(8.dp))
-    ToggleRow("Small live preview on Home", prefs.homePreview) { prefs.homePreview = it }
-    ToggleRow("Sound on previews (Home and TV guide)", prefs.previewSound) { prefs.previewSound = it }
-
-    val iptv by app.iptv.state.collectAsState()
-    val favs = prefs.favourites.mapNotNull { iptv.channel(it) }
-    val (currentTitle, _) = homeRowChannels(iptv, prefs.homeRow, favs)
-    var choosing by remember { mutableStateOf(false) }
-    Text("“On now” row on Home", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Pill(if (choosing) "Done" else "Choose what it shows") { choosing = !choosing }
-        Text(
-            (if (prefs.homeRow.isEmpty()) "Automatic: " else "") + currentTitle.removePrefix("On now · "),
-            color = cw.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
-    if (choosing) {
-        RadioRow("Automatic — favourites, otherwise a sports group (HEVC first)", prefs.homeRow.isEmpty()) { prefs.homeRow = "" }
-        RadioRow("My favourite channels", prefs.homeRow == FAVOURITES_ROW) { prefs.homeRow = FAVOURITES_ROW }
-        iptv.channelGroups.forEach { g ->
-            RadioRow(g, prefs.homeRow == g) { prefs.homeRow = g }
-        }
-    }
-}
-
-@Composable
-private fun RadioRow(label: String, selected: Boolean, onPick: () -> Unit) {
-    val cw = LocalCw.current
-    var focused by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().height(54.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .tvFocusable(RoundedCornerShape(14.dp), scale = 1.02f) { onPick() }
-            .background(if (focused) cw.surface2 else cw.surface)
-            .padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Box(
-            Modifier.size(22.dp).clip(CircleShape)
-                .border(2.dp, if (selected) cw.accent else cw.muted, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) Box(Modifier.size(12.dp).clip(CircleShape).background(cw.accent))
-        }
-        Text(label, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+    ToggleRow("Sound on TV guide preview", prefs.previewSound) { prefs.previewSound = it }
 }
 
 fun isHomeServiceEnabled(context: Context): Boolean {
@@ -545,7 +523,7 @@ fun isHomeServiceEnabled(context: Context): Boolean {
 }
 
 @Composable
-private fun HomeButtonSettings() {
+private fun HomeButtonSettings(topFocus: FocusRequester) {
     val app = CinemaWallApp.instance
     val prefs = app.prefs
     val cw = LocalCw.current
@@ -574,7 +552,7 @@ private fun HomeButtonSettings() {
         )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Pill("Open accessibility settings", primary = true) {
+        Pill("Open accessibility settings", Modifier.focusRequester(topFocus), primary = true) {
             HomeButtonService.inSystemSettings = true
             val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try { context.startActivity(i) } catch (_: Exception) { app.apps.openSystemSettings() }
@@ -584,7 +562,7 @@ private fun HomeButtonSettings() {
 }
 
 @Composable
-private fun RemoteSettings() {
+private fun RemoteSettings(topFocus: FocusRequester) {
     val app = CinemaWallApp.instance
     val prefs = app.prefs
     val cw = LocalCw.current
@@ -594,7 +572,7 @@ private fun RemoteSettings() {
         "Control this TV from your phone — change channel, browse, and Ask AI. One phone can control all your TVs: " +
             "give each TV its own name and scan each one's QR code once.",
     )
-    ToggleRow("Allow my phone to control the TV from anywhere", prefs.remoteEnabled) {
+    ToggleRow("Allow my phone to control the TV from anywhere", prefs.remoteEnabled, Modifier.focusRequester(topFocus)) {
         prefs.remoteEnabled = it
         if (it) app.remote.start() else app.remote.stop()
     }
@@ -673,90 +651,7 @@ private fun QrCode(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun AiSettings() {
-    val app = CinemaWallApp.instance
-    val prefs = app.prefs
-    val cw = LocalCw.current
-    val scope = rememberCoroutineScope()
-    var testing by remember { mutableStateOf(false) }
-    var testMessage by remember { mutableStateOf<String?>(null) }
-    var testOk by remember { mutableStateOf(false) }
-
-    Heading(
-        "AI Concierge",
-        "Powers Ask AI on the TV and on your phone. It uses Cinema Wall's own AI Remote automatically — nothing to set up, no extra code.",
-    )
-
-    Card {
-        Text(
-            if (prefs.aiServerUrl.isBlank() && prefs.aiApiKey.isBlank()) "✓  Using Cinema Wall AI Remote (automatic)"
-            else "Using your own AI settings below",
-            color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            "Only change the fields below if you run your own AI server or want to use your own Gemini key. " +
-                "Press Test connection to check it works.",
-            color = cw.text2, fontSize = 15.sp,
-        )
-    }
-
-    EditableField(
-        "Your own AI server address (optional)",
-        prefs.aiServerUrl,
-        "e.g. https://cinemawall-remote.vercel.app",
-    ) {
-        prefs.aiServerUrl = AiLogic.normalizeServerUrl(it)
-        testMessage = null
-    }
-
-    EditableField(
-        "Or your own Google Gemini API key (optional)",
-        prefs.aiApiKey,
-        "Leave blank to use Cinema Wall AI Remote",
-        secret = true,
-    ) {
-        prefs.aiApiKey = it
-        testMessage = null
-    }
-
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Pill(if (testing) "Testing…" else "Test connection", primary = true) {
-            if (!testing) {
-                testing = true
-                testMessage = null
-                scope.launch {
-                    val res = app.ai.testConnection()
-                    testing = false
-                    res.onSuccess { msg ->
-                        testOk = true
-                        testMessage = "✓  $msg"
-                    }.onFailure { err ->
-                        testOk = false
-                        testMessage = err.message ?: "Connection failed."
-                    }
-                }
-            }
-        }
-        if (prefs.aiServerUrl.isNotBlank() || prefs.aiApiKey.isNotBlank()) {
-            Pill("Clear AI settings") {
-                prefs.aiServerUrl = ""
-                prefs.aiApiKey = ""
-                testMessage = null
-            }
-        }
-    }
-
-    testMessage?.let { msg ->
-        Text(
-            msg,
-            color = if (testOk) Color(0xFFB9F2C9) else Color(0xFFFF8A8A),
-            fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-        )
-    }
-}
-
-@Composable
-private fun AppsSettings() {
+private fun AppsSettings(topFocus: FocusRequester) {
     val app = CinemaWallApp.instance
     val prefs = app.prefs
     val cw = LocalCw.current
@@ -766,7 +661,7 @@ private fun AppsSettings() {
         "Switch off any app you don't want to see. Hidden apps still work — they're just kept off the Home dock and the Apps tab (where they're listed at the bottom so you can switch them back on).",
     )
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Pill("Show all") { prefs.setHiddenApps(emptySet()) }
+        Pill("Show all", Modifier.focusRequester(topFocus)) { prefs.setHiddenApps(emptySet()) }
         Pill("Hide all") { prefs.setHiddenApps(apps.map { it.packageName }) }
         Pill("Open Fire TV settings") { app.apps.openSystemSettings() }
         Pill("Manage Fire TV apps") { app.apps.openFireTvAppsSettings() }
@@ -788,7 +683,7 @@ private fun AppsSettings() {
 }
 
 @Composable
-private fun AboutSettings() {
+private fun AboutSettings(topFocus: FocusRequester) {
     val app = CinemaWallApp.instance
     val cw = LocalCw.current
     val context = LocalContext.current
@@ -810,9 +705,12 @@ private fun AboutSettings() {
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (update.readyFile != null) {
-                Pill("Install v${update.versionName}", primary = true) { app.updater.installReadyApk(context) }
+                Pill("Install v${update.versionName}", Modifier.focusRequester(topFocus), primary = true) { app.updater.installReadyApk(context) }
             }
-            Pill(if (update.checkingNow || update.downloading) "Checking…" else "Check for updates") {
+            Pill(
+                if (update.checkingNow || update.downloading) "Checking…" else "Check for updates",
+                modifier = if (update.readyFile == null) Modifier.focusRequester(topFocus) else Modifier,
+            ) {
                 app.updater.checkForUpdates(manual = true)
             }
             Pill("Fire TV settings") { app.apps.openSystemSettings() }

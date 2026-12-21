@@ -43,7 +43,7 @@ object AiLogic {
     )
     private val trailingYearRegex = Regex("""\b(?:19|20)\d\d\s*$""")
     private val noiseWordsRegex = Regex(
-        """\b(4k|uhd|fhd|hd|sd|hevc|h\.?265|x265|1080[pi]?|720p?|2160p?|multi|sub|dub|extended|unrated|directors cut)\b""",
+        """\b(4k|uhd|fhd|hd|sd|hevc|h\.?265|x265|h\.?264|x264|1080[pi]?|720p?|2160p?|cam|hdcam|camrip|ts|hdts|telesync|tc|workprint|screener|hdrip|webrip|web[\s\-]?dl|bluray|blu[\s\-]?ray|remux|hdr10?|dolby|atmos|multi|sub|dub|extended|unrated|directors cut|eng|english)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val nonAlnumRegex = Regex("""[^a-z0-9]+""")
@@ -53,7 +53,13 @@ object AiLogic {
         RegexOption.IGNORE_CASE,
     )
     private val englishRegex = Regex("""\b(UK|EN|ENG|ENGLISH)\b""", RegexOption.IGNORE_CASE)
-    private val camRegex = Regex("""\b(CAM|HDCAM|TS|HDTS|TELESYNC|TC|WORKPRINT|SCREENER)\b""", RegexOption.IGNORE_CASE)
+    private val camRegex = Regex("""\b(CAM|HDCAM|CAMRIP|TS|HDTS|TELESYNC|TC|WORKPRINT|SCREENER)\b""", RegexOption.IGNORE_CASE)
+    private val extraOrPromoRegex = Regex(
+        """\b(world\s+premiere|red\s+carpet|premiere|interview|interviews|behind\s+the\s+scenes|making\s+of|featurette|first\s+look|sneak\s+peek|special\s+look|official\s+trailer|trailer|promo|recap|bonus\s+features?|deleted\s+scenes?|press\s+conference|q\s*&\s*a|after\s*show|aftershow|livestream|live\s+stream)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val yearRegex = Regex("""\b((?:19|20)\d{2})\b""")
+    private val bracketYearRegex = Regex("""[\[(]\s*((?:19|20)\d{2})\s*[\])]""")
 
     private val superscripts = mapOf(
         'ᴬ' to 'A', 'ᴮ' to 'B', 'ᴰ' to 'D', 'ᴱ' to 'E', 'ᴳ' to 'G', 'ᴴ' to 'H', 'ᴵ' to 'I', 'ᴶ' to 'J',
@@ -86,13 +92,35 @@ object AiLogic {
 
     /** Strips IPTV provider prefixes, years and quality tags so titles compare reliably. */
     fun normalizeTitle(raw: String): String {
-        var s = raw.lowercase()
-        s = prefixRegex.replace(s, "")
+        var s = plainUpper(raw).lowercase()
+        repeat(3) {
+            val next = prefixRegex.replace(s, "")
+            if (next == s) return@repeat
+            s = next
+        }
         s = bracketRegex.replace(s, " ")
         s = parenTagRegex.replace(s, " ")
         s = noiseWordsRegex.replace(s, " ")
         s = trailingYearRegex.replace(s.trim(), "")
         return nonAlnumRegex.replace(s, " ").trim()
+    }
+
+    /** Extracts a 4-digit release year from a year field or parenthesised/bracketed title year like "(2026)". */
+    private fun extractYear(title: String, year: String?, wantTitle: String = ""): Int? {
+        val fromField = year?.trim()?.let { yearRegex.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        if (fromField != null) return fromField
+        val fromParens = bracketYearRegex.findAll(title).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
+        if (fromParens != null) return fromParens
+        // Only treat a bare trailing year as a release year if it isn't part of the movie's own title (e.g. Blade Runner 2049)
+        val trailing = trailingYearRegex.find(title.trim())?.value?.trim()?.toIntOrNull()
+        if (trailing != null && !wantTitle.contains(trailing.toString())) return trailing
+        return null
+    }
+
+    /** True if the candidate looks like an interview, premiere, trailer or bonus extra rather than the film itself. */
+    fun isPromoOrExtra(title: String, group: String = "", wantTitle: String = ""): Boolean {
+        if (wantTitle.isNotBlank() && extraOrPromoRegex.containsMatchIn(wantTitle)) return false
+        return extraOrPromoRegex.containsMatchIn(title) || (group.isNotBlank() && extraOrPromoRegex.containsMatchIn(group))
     }
 
     /** Normalizes a user-entered Vercel AI Remote URL. */
@@ -115,13 +143,17 @@ object AiLogic {
         wantYear: String?,
         allowForeign: Boolean = false,
         preferQuality: String = "best",
+        strictTitle: Boolean = false,
     ): Int {
+        if (isPromoOrExtra(title, group, wantTitle)) return -1
+
         val normItem = normalizeTitle(title)
         val normWant = normalizeTitle(wantTitle)
         if (normItem.isEmpty() || normWant.isEmpty()) return -1
 
         var score = when {
             normItem == normWant -> 100
+            strictTitle -> return -1
             normItem.startsWith("$normWant ") || normItem.endsWith(" $normWant") -> 75
             normItem.contains(normWant) -> 55
             else -> {
@@ -136,7 +168,12 @@ object AiLogic {
         }
 
         val combined = "$title $group ${year.orEmpty()}"
-        if (!wantYear.isNullOrBlank() && (year == wantYear || combined.contains(wantYear))) {
+        val wantY = wantYear?.trim()?.let { yearRegex.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        val candY = extractYear(title, year, wantTitle)
+        if (wantY != null && candY != null) {
+            if (strictTitle && kotlin.math.abs(candY - wantY) > 1) return -1
+            if (candY == wantY) score += 20
+        } else if (!wantYear.isNullOrBlank() && (year == wantYear || combined.contains(wantYear))) {
             score += 20
         }
 
@@ -158,24 +195,30 @@ object AiLogic {
         return score
     }
 
+    /** Returns all valid matching movies sorted best-first (score >= 40). */
+    fun rankMovies(
+        candidates: List<Vod>,
+        wantTitle: String,
+        wantYear: String? = null,
+        allowForeign: Boolean = false,
+        preferQuality: String = "best",
+        strictTitle: Boolean = false,
+    ): List<Vod> = candidates
+        .mapNotNull { m ->
+            val s = scoreCandidate(m.title, m.group, m.year, wantTitle, wantYear, allowForeign, preferQuality, strictTitle)
+            if (s >= 40) m to s else null
+        }
+        .sortedByDescending { it.second }
+        .map { it.first }
+
     fun pickBestMovie(
         candidates: List<Vod>,
         wantTitle: String,
         wantYear: String? = null,
         allowForeign: Boolean = false,
         preferQuality: String = "best",
-    ): Vod? {
-        var best: Vod? = null
-        var bestScore = -1
-        for (m in candidates) {
-            val s = scoreCandidate(m.title, m.group, m.year, wantTitle, wantYear, allowForeign, preferQuality)
-            if (s > bestScore) {
-                bestScore = s
-                best = m
-            }
-        }
-        return if (bestScore >= 40) best else null
-    }
+        strictTitle: Boolean = false,
+    ): Vod? = rankMovies(candidates, wantTitle, wantYear, allowForeign, preferQuality, strictTitle).firstOrNull()
 
     fun pickBestSeries(
         candidates: List<Series>,

@@ -1,7 +1,10 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.cinemawall.launcher.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +36,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -55,6 +60,7 @@ import com.cinemawall.launcher.ui.DisplayFont
 import com.cinemawall.launcher.ui.EmptyNote
 import com.cinemawall.launcher.ui.Eyebrow
 import com.cinemawall.launcher.ui.LocalCw
+import com.cinemawall.launcher.ui.LocalUpdateBannerFocus
 import com.cinemawall.launcher.ui.Navigator
 import com.cinemawall.launcher.ui.Pill
 import com.cinemawall.launcher.ui.PosterCard
@@ -89,6 +95,7 @@ fun AskAiScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
     val prefs = app.prefs
     val cw = LocalCw.current
+    val bannerFocus = LocalUpdateBannerFocus.current
     val now = rememberNow()
     val scope = rememberCoroutineScope()
 
@@ -157,7 +164,17 @@ fun AskAiScreen(nav: Navigator) {
         onSearch = { nav.go(Route.Search) },
         onSettings = { nav.go(Route.Settings) },
     ) {
-        Column(Modifier.fillMaxSize().padding(start = 74.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)) {
+        Column(
+            Modifier.fillMaxSize()
+                .padding(start = 74.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)
+                .focusProperties {
+                    exit = { dir ->
+                        if (dir == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
+                        else FocusRequester.Default
+                    }
+                }
+                .focusGroup(),
+        ) {
             Text("Ask AI", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(16.dp))
 

@@ -45,8 +45,8 @@ class Top10Store(
     private val iptv: IptvRepository,
     private val scope: CoroutineScope,
 ) {
-    private val cacheFile = File(context.filesDir, "home_charts_v2.json")
-    private val matchedFile = File(context.filesDir, "home_matched_v1.json")
+    private val cacheFile = File(context.filesDir, "home_charts_v3.json")
+    private val matchedFile = File(context.filesDir, "home_matched_v2.json")
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(18, TimeUnit.SECONDS)
@@ -65,6 +65,9 @@ class Top10Store(
 
     private val detailCache = LruCache<String, NetflixTop10Parser.TmdbDetail>(48)
 
+    private fun serverBase(): String =
+        AiLogic.normalizeServerUrl(prefs.aiServerUrl).ifEmpty { RemoteControl.SITE }
+
     fun cachedDetail(type: String, title: String, year: String? = null, tmdbId: Int = 0): NetflixTop10Parser.TmdbDetail? =
         detailCache.get(detailKey(type, title, year, tmdbId))
 
@@ -77,7 +80,7 @@ class Top10Store(
     ): NetflixTop10Parser.TmdbDetail? {
         val key = detailKey(type, title, year, tmdbId)
         detailCache.get(key)?.let { return it }
-        val base = AiLogic.normalizeServerUrl(prefs.aiServerUrl)
+        val base = serverBase()
         if (base.isEmpty()) return null
         val t = if (type == "tv") "tv" else "movie"
         return withContext(Dispatchers.IO) {
@@ -129,7 +132,7 @@ class Top10Store(
 
     fun refreshIfStale() {
         val current = _chart.value
-        val hasServer = AiLogic.normalizeServerUrl(prefs.aiServerUrl).isNotEmpty()
+        val hasServer = serverBase().isNotEmpty()
         val stale = current.movies.isEmpty() || current.series.isEmpty() ||
             (hasServer && current.source != "tmdb") ||
             (System.currentTimeMillis() - current.fetchedAt) > STALE_MS
@@ -176,9 +179,18 @@ class Top10Store(
                 for (e in movieEntries) {
                     if (out.size >= 10) break
                     val cands = batch[e.searchTitle.trim()].orEmpty()
-                    val best = AiLogic.pickBestMovie(cands, e.searchTitle, e.year, allowForeign = false)
-                    if (best != null && seenIds.add(best.id)) {
-                        out.add(Top10FilmHit(out.size + 1, e, best))
+                    val ranked = AiLogic.rankMovies(cands, e.searchTitle, e.year, allowForeign = false, strictTitle = true)
+                    var picked: Vod? = null
+                    for (cand in ranked.take(3)) {
+                        if (cand.id in seenIds) continue
+                        val meta = iptv.mediaMeta(cand.id)
+                        val mins = NetflixTop10Parser.parseDurationMinutes(meta.duration)
+                        if (mins != null && mins < MIN_MOVIE_MINUTES) continue
+                        picked = cand
+                        break
+                    }
+                    if (picked != null && seenIds.add(picked.id)) {
+                        out.add(Top10FilmHit(out.size + 1, e, picked))
                     }
                 }
                 out
@@ -316,7 +328,7 @@ class Top10Store(
     }
 
     private fun fetchFromServer(path: String): NetflixTop10Parser.Chart? {
-        val base = AiLogic.normalizeServerUrl(prefs.aiServerUrl)
+        val base = serverBase()
         if (base.isEmpty()) return null
         return try {
             val req = Request.Builder().url("$base$path").get().build()
@@ -357,6 +369,7 @@ class Top10Store(
 
     companion object {
         private const val STALE_MS = 6 * 3600_000L
+        private const val MIN_MOVIE_MINUTES = 45
         private const val BROWSER_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }

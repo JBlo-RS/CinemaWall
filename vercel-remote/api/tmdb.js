@@ -12,8 +12,9 @@ const IMG_BACKDROP = 'https://image.tmdb.org/t/p/w1280';
 const IMG_POSTER = 'https://image.tmdb.org/t/p/w500';
 const IMG_LOGO = 'https://image.tmdb.org/t/p/w500';
 
-// Skip kids / news / talk / soap genres on the Home discovery charts
+// Skip kids / news / talk genres on TV charts, and skip premieres/interviews/promos on both
 const EXCLUDED_TV_GENRES = new Set([10762, 10763, 10767]);
+const PROMO_TITLE_RE = /\b(world\s+premiere|red\s+carpet|premiere|behind\s+the\s+scenes|making\s+of|featurette|interview|interviews|first\s+look|sneak\s+peek|special\s+look|official\s+trailer|trailer|promo|recap|livestream|live\s+stream|q\s*&\s*a|after\s*show|aftershow|cast\s+special|tv\s+special)\b/i;
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -53,16 +54,23 @@ function pickEnglishLogo(imagesJson) {
   return en ? `${IMG_LOGO}${en.file_path}` : '';
 }
 
-async function enrichList(rawItems, type, key) {
+async function enrichList(rawItems, type, key, limit = 16) {
+  const seen = new Set();
   const filtered = (Array.isArray(rawItems) ? rawItems : [])
     .filter((it) => {
       if (!it || !it.backdrop_path) return false;
-      if (type === 'tv' && Array.isArray(it.genre_ids) && it.genre_ids.some((g) => EXCLUDED_TV_GENRES.has(g))) {
+      if (it.id && seen.has(it.id)) return false;
+      const title = String(type === 'movie' ? (it.title || it.original_title || '') : (it.name || it.original_name || '')).trim();
+      if (!title || PROMO_TITLE_RE.test(title)) return false;
+      const genres = Array.isArray(it.genre_ids) ? it.genre_ids : [];
+      if (type === 'movie' && genres.length === 0) return false;
+      if (type === 'tv' && genres.some((g) => EXCLUDED_TV_GENRES.has(g))) {
         return false;
       }
+      if (it.id) seen.add(it.id);
       return true;
     })
-    .slice(0, 16);
+    .slice(0, limit);
 
   // Fetch transparent English PNG title logos in parallel
   const logos = await Promise.all(
@@ -117,14 +125,20 @@ export default async function handler(req, res) {
   }
 
   try {
-    const [moviesData, tvData] = await Promise.all([
-      tmdbFetch('/trending/movie/week?language=en-GB&region=GB', key),
+    const [moviesPage1, moviesPage2, tvData] = await Promise.all([
+      tmdbFetch('/trending/movie/week?language=en-GB&region=GB&page=1', key),
+      tmdbFetch('/trending/movie/week?language=en-GB&region=GB&page=2', key).catch(() => ({ results: [] })),
       tmdbFetch('/trending/tv/week?language=en-GB', key),
     ]);
 
+    const combinedMovies = [
+      ...(Array.isArray(moviesPage1?.results) ? moviesPage1.results : []),
+      ...(Array.isArray(moviesPage2?.results) ? moviesPage2.results : []),
+    ];
+
     const [movies, series] = await Promise.all([
-      enrichList(moviesData?.results, 'movie', key),
-      enrichList(tvData?.results, 'tv', key),
+      enrichList(combinedMovies, 'movie', key, 20),
+      enrichList(tvData?.results, 'tv', key, 16),
     ]);
 
     res.setHeader('Cache-Control', 'public, s-maxage=21600, stale-while-revalidate=86400');

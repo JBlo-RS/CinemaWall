@@ -1,7 +1,12 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.cinemawall.launcher.ui.screens
 
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -21,9 +27,10 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -37,11 +44,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +73,7 @@ import com.cinemawall.launcher.ui.AutoFocus
 import com.cinemawall.launcher.ui.ChannelCard
 import com.cinemawall.launcher.ui.DisplayFont
 import com.cinemawall.launcher.ui.LocalCw
+import com.cinemawall.launcher.ui.LocalUpdateBannerFocus
 import com.cinemawall.launcher.ui.Navigator
 import com.cinemawall.launcher.ui.Pill
 import com.cinemawall.launcher.ui.PosterCard
@@ -61,7 +82,6 @@ import com.cinemawall.launcher.ui.RowPad
 import com.cinemawall.launcher.ui.SectionTitle
 import com.cinemawall.launcher.ui.Tab
 import com.cinemawall.launcher.ui.bleed
-import com.cinemawall.launcher.ui.clock
 import com.cinemawall.launcher.ui.rememberNow
 import com.cinemawall.launcher.ui.tvFocusable
 
@@ -93,6 +113,7 @@ fun AppsScreen(nav: Navigator) {
     val hiddenApps = apps.filter { it.packageName in hidden }
     var menuFor by remember { mutableStateOf<AppEntry?>(null) }
     val first = remember { FocusRequester() }
+    val bannerFocus = LocalUpdateBannerFocus.current
     AutoFocus(first)
 
     AppShell(
@@ -102,7 +123,16 @@ fun AppsScreen(nav: Navigator) {
         onSettings = { nav.go(Route.Settings) },
     ) {
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(start = 74.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)) {
+            Column(
+                Modifier.fillMaxSize()
+                    .padding(start = 74.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)
+                    .focusProperties {
+                        exit = { dir ->
+                            if (dir == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
+                            else FocusRequester.Default
+                        }
+                    },
+            ) {
                 Text("Apps", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.height(18.dp))
                 LazyVerticalGrid(
@@ -247,115 +277,219 @@ fun SearchScreen(nav: Navigator) {
     val iptv by app.iptv.state.collectAsState()
     val apps by app.apps.apps.collectAsState()
     val now = rememberNow()
+    val bannerFocus = LocalUpdateBannerFocus.current
     var query by remember { mutableStateOf("") }
+    var fieldFocused by remember { mutableStateOf(false) }
     val q = query.trim().lowercase()
+    val englishOnly = prefs.englishVodOnly
     val firstKey = remember { FocusRequester() }
     AutoFocus(firstKey)
 
     val chans = if (q.length < 2) emptyList() else iptv.channels.filter { c ->
         c.name.lowercase().contains(q) || iptv.nowOn(c, now)?.title?.lowercase()?.contains(q) == true
     }.take(20)
-    // Searched in the library database, once per change of the query.
-    val films = remember(q, iptv.library.version) { if (q.length < 2) emptyList() else app.iptv.library.searchMovies(q, 30) }
-    val shows = remember(q, iptv.library.version) { if (q.length < 2) emptyList() else app.iptv.library.searchSeries(q, 30) }
+    // Searched in the library database, filtered to English when englishVodOnly is enabled.
+    val films = remember(q, iptv.library.version, englishOnly) {
+        if (q.length < 2) emptyList() else app.iptv.library.searchMovies(q, 30, englishOnly = englishOnly)
+    }
+    val shows = remember(q, iptv.library.version, englishOnly) {
+        if (q.length < 2) emptyList() else app.iptv.library.searchSeries(q, 30, englishOnly = englishOnly)
+    }
     val appHits = if (q.isEmpty()) emptyList() else apps.filter { it.label.lowercase().contains(q) }.take(12)
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Pill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { nav.back() }
-            Text("Search", color = Color.White, fontSize = 32.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold)
-            Text("Live TV, films, series and apps in one place", color = cw.muted, fontSize = 14.sp)
-            Spacer(Modifier.weight(1f))
-            Text(clock(now), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(24.dp))
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-            Column(Modifier.width(360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
-                        .padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(Icons.Filled.Search, null, tint = cw.base)
-                    Text(
-                        if (query.isEmpty()) "Type with the keys below" else "$query▏",
-                        color = if (query.isEmpty()) Color(0xFF8A8494) else cw.base,
-                        fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+    AppShell(
+        current = null,
+        activeSearch = true,
+        onTab = { nav.tab(it) },
+        onSearch = {},
+        onSettings = { nav.go(Route.Settings) },
+    ) {
+        Column(
+            Modifier.fillMaxSize()
+                .padding(start = 74.dp, end = 36.dp, top = 28.dp, bottom = 20.dp)
+                .onPreviewKeyEvent { e ->
+                    // Let hardware keyboards (tablet/computer/Bluetooth) type directly anywhere on Search
+                    if (fieldFocused || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val native = e.nativeKeyEvent
+                    when (native.keyCode) {
+                        KeyEvent.KEYCODE_DEL -> {
+                            if (query.isNotEmpty()) query = query.dropLast(1)
+                            true
+                        }
+                        KeyEvent.KEYCODE_SPACE -> {
+                            query += " "
+                            true
+                        }
+                        else -> {
+                            val ch = native.unicodeChar
+                            if (ch > 0 && !Character.isISOControl(ch) &&
+                                native.keyCode != KeyEvent.KEYCODE_DPAD_CENTER &&
+                                native.keyCode != KeyEvent.KEYCODE_ENTER
+                            ) {
+                                query += ch.toChar()
+                                true
+                            } else false
+                        }
+                    }
                 }
-                Spacer(Modifier.height(6.dp))
-                keyRows.forEachIndexed { r, row ->
+                .focusProperties {
+                    exit = { dir ->
+                        if (dir == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
+                        else FocusRequester.Default
+                    }
+                },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Text("Search", color = Color.White, fontSize = 32.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold)
+                Text(
+                    if (englishOnly) "Live TV, English films, series and apps" else "Live TV, films, series and apps",
+                    color = cw.muted, fontSize = 14.sp,
+                )
+            }
+            Spacer(Modifier.height(22.dp))
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+                Column(Modifier.width(360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().height(56.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White)
+                            .border(
+                                width = if (fieldFocused) 2.5.dp else 0.dp,
+                                color = if (fieldFocused) cw.accent else Color.Transparent,
+                                shape = RoundedCornerShape(16.dp),
+                            )
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(Icons.Filled.Search, null, tint = cw.base)
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    "Type with keyboard or keys below",
+                                    color = Color(0xFF8A8494),
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = cw.base, fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
+                                cursorBrush = SolidColor(cw.accent),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { fieldFocused = it.isFocused }
+                                    .focusProperties { up = bannerFocus ?: FocusRequester.Cancel },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    keyRows.forEachIndexed { r, row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEachIndexed { c, ch ->
+                                Key(
+                                    ch.toString(),
+                                    Modifier.weight(1f).then(if (r == 0 && c == 0) Modifier.focusRequester(firstKey) else Modifier),
+                                ) { query += ch }
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        row.forEachIndexed { c, ch ->
-                            Key(
-                                ch.toString(),
-                                Modifier.weight(1f).then(if (r == 0 && c == 0) Modifier.focusRequester(firstKey) else Modifier),
-                            ) { query += ch }
-                        }
+                        Key("Space", Modifier.weight(1f)) { query += " " }
+                        BackspaceKey(Modifier.weight(1f)) { if (query.isNotEmpty()) query = query.dropLast(1) }
+                        Key("Clear all", Modifier.weight(1f)) { query = "" }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Key("Space", Modifier.weight(1f)) { query += " " }
-                    Key("Delete", Modifier.weight(1f)) { query = query.dropLast(1) }
-                    Key("Clear", Modifier.weight(1f)) { query = "" }
-                }
-            }
 
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
-            ) {
-                if (q.isEmpty()) {
-                    Text("Start typing to search everything at once.", color = cw.muted, fontSize = 16.sp)
-                } else if (chans.isEmpty() && films.isEmpty() && shows.isEmpty() && appHits.isEmpty()) {
-                    Text("Nothing found for “$query”.", color = cw.muted, fontSize = 16.sp)
-                }
-                if (chans.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionTitle("On live TV")
-                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            itemsIndexed(chans, key = { _, c -> c.id }) { _, c ->
-                                ChannelCard(c, iptv.nowOn(c, now), now, prefs.isFavourite(c.id), width = 200.dp) {
-                                    nav.go(Route.PlayLive(c.id))
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                ) {
+                    if (q.isEmpty()) {
+                        Text("Start typing to search everything at once.", color = cw.muted, fontSize = 16.sp)
+                    } else if (chans.isEmpty() && films.isEmpty() && shows.isEmpty() && appHits.isEmpty()) {
+                        Text("Nothing found for “$query”.", color = cw.muted, fontSize = 16.sp)
+                    }
+                    if (chans.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("On live TV")
+                            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                itemsIndexed(chans, key = { _, c -> c.id }) { _, c ->
+                                    ChannelCard(c, iptv.nowOn(c, now), now, prefs.isFavourite(c.id), width = 200.dp) {
+                                        nav.go(Route.PlayLive(c.id))
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                if (films.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionTitle("Movies")
-                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            itemsIndexed(films, key = { _, m -> m.id }) { _, m ->
-                                PosterCard(m.title, m.poster, m.year ?: "Film", width = 124.dp) {
-                                    nav.go(Route.MovieDetail(m.id))
+                    if (films.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("Movies")
+                            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                itemsIndexed(films, key = { _, m -> m.id }) { _, m ->
+                                    PosterCard(m.title, m.poster, m.year ?: "Film", width = 124.dp) {
+                                        nav.go(Route.MovieDetail(m.id))
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                if (shows.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionTitle("Series")
-                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            itemsIndexed(shows, key = { _, s -> s.id }) { _, s ->
-                                PosterCard(s.title, s.poster, "Series", width = 124.dp) { nav.go(Route.SeriesDetail(s.id)) }
+                    if (shows.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("Series")
+                            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                itemsIndexed(shows, key = { _, s -> s.id }) { _, s ->
+                                    PosterCard(s.title, s.poster, "Series", width = 124.dp) { nav.go(Route.SeriesDetail(s.id)) }
+                                }
                             }
                         }
                     }
-                }
-                if (appHits.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionTitle("Apps")
-                        LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            itemsIndexed(appHits, key = { _, a -> a.packageName }) { _, a ->
-                                LabelledApp(a, Modifier, onMenu = {}) { app.apps.launch(a) }
+                    if (appHits.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionTitle("Apps")
+                            LazyRow(modifier = Modifier.bleed(), contentPadding = RowPad, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                itemsIndexed(appHits, key = { _, a -> a.packageName }) { _, a ->
+                                    LabelledApp(a, Modifier, onMenu = {}) { app.apps.launch(a) }
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BackspaceKey(modifier: Modifier, onClick: () -> Unit) {
+    val cw = LocalCw.current
+    var focused by remember { mutableStateOf(false) }
+    val fg = if (focused) cw.base else Color.White
+    Box(
+        modifier.height(50.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .tvFocusable(RoundedCornerShape(12.dp), scale = 1.08f, ring = false, onClick = onClick)
+            .background(if (focused) cw.accent else cw.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(24.dp)) {
+            val stroke = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val p = Path().apply {
+                moveTo(8.5.dp.toPx(), 5.dp.toPx())
+                lineTo(20.5.dp.toPx(), 5.dp.toPx())
+                lineTo(20.5.dp.toPx(), 19.dp.toPx())
+                lineTo(8.5.dp.toPx(), 19.dp.toPx())
+                lineTo(3.dp.toPx(), 12.dp.toPx())
+                close()
+            }
+            drawPath(p, fg, style = stroke)
+            drawLine(fg, Offset(11.5.dp.toPx(), 9.dp.toPx()), Offset(17.dp.toPx(), 15.dp.toPx()), strokeWidth = 2.1.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(fg, Offset(17.dp.toPx(), 9.dp.toPx()), Offset(11.5.dp.toPx(), 15.dp.toPx()), strokeWidth = 2.1.dp.toPx(), cap = StrokeCap.Round)
         }
     }
 }

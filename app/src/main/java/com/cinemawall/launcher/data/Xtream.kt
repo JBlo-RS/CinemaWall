@@ -218,7 +218,11 @@ class Xtream(server: String, private val user: String, private val pass: String,
                 ?: info.optString("release_date").ifBlank { null }
             val genre = info.optString("genre").ifBlank { null }
             val cast = info.optString("cast").ifBlank { null }
+            val durationSecs = info.optInt("duration_secs", 0)
             val duration = info.optString("duration").ifBlank { null }
+                ?: durationSecs.takeIf { it > 0 }?.let { sec ->
+                    String.format(Locale.US, "%02d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60)
+                }
                 ?: info.optString("episode_run_time").ifBlank { null }?.let { if (it.all(Char::isDigit)) "${it}m" else it }
             MediaMeta(
                 backdrop = backdrop,

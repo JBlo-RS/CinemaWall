@@ -29,6 +29,26 @@ main {
   margin: 0 auto;
   padding: 18px 14px calc(104px + env(safe-area-inset-bottom));
 }
+@media (min-width: 720px) {
+  main {
+    max-width: 1240px;
+    padding: 20px 24px calc(108px + env(safe-area-inset-bottom));
+  }
+  .topbar,
+  .tvbar,
+  #pair,
+  #statuscard,
+  #tab-ai,
+  #tab-remote,
+  #tab-guide,
+  #tab-films > .card,
+  #tab-series #serieslistview > .card,
+  #episodeview {
+    max-width: 720px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
 
 .topbar {
   display: flex;
@@ -229,6 +249,18 @@ input:focus, select:focus {
 }
 @media (min-width: 460px) {
   .poster-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 640px) {
+  .poster-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+}
+@media (min-width: 800px) {
+  .poster-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+}
+@media (min-width: 960px) {
+  .poster-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }
+}
+@media (min-width: 1180px) {
+  .poster-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 16px; }
 }
 
 .poster-tile {

@@ -95,6 +95,7 @@ import com.cinemawall.launcher.ui.EmptyNote
 import com.cinemawall.launcher.ui.GlassActionPill
 import com.cinemawall.launcher.ui.GlassMetaPill
 import com.cinemawall.launcher.ui.LocalCw
+import com.cinemawall.launcher.ui.LocalUpdateBannerFocus
 import com.cinemawall.launcher.ui.Navigator
 import com.cinemawall.launcher.ui.PosterCard
 import com.cinemawall.launcher.ui.Route
@@ -141,11 +142,13 @@ private fun FullBleedBackdrop(imageUrl: String?, seed: String, heightFraction: F
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun MoviesScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
     val prefs = app.prefs
     val cw = LocalCw.current
+    val bannerFocus = LocalUpdateBannerFocus.current
     val iptv by app.iptv.state.collectAsState()
     val lib = iptv.library
     val englishOnly = prefs.englishVodOnly
@@ -210,7 +213,17 @@ fun MoviesScreen(nav: Navigator) {
             if (featured != null) {
                 FullBleedBackdrop(featMeta?.backdrop ?: featured.poster, featured.title)
             }
-            Column(Modifier.fillMaxSize().padding(start = 74.dp, end = 36.dp, top = 34.dp, bottom = 18.dp)) {
+            Column(
+                Modifier.fillMaxSize()
+                    .padding(start = 74.dp, end = 36.dp, top = 34.dp, bottom = 18.dp)
+                    .focusProperties {
+                        exit = { dir ->
+                            if (dir == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
+                            else FocusRequester.Default
+                        }
+                    }
+                    .focusGroup(),
+            ) {
                 if (lib.movies == 0) {
                     Text("Movies", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(18.dp))
@@ -258,7 +271,9 @@ fun MoviesScreen(nav: Navigator) {
                                 Chip(
                                     label = DisplayNames.cleanGroup(g),
                                     selected = g == group,
-                                    modifier = Modifier.rowFocusItem(groupRF, idx),
+                                    modifier = Modifier
+                                        .rowFocusItem(groupRF, idx)
+                                        .focusProperties { up = bannerFocus ?: FocusRequester.Cancel },
                                 ) {
                                     group = g
                                     nav.movieGroup = g
@@ -323,11 +338,13 @@ fun MoviesScreen(nav: Navigator) {
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun SeriesScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
     val prefs = app.prefs
     val cw = LocalCw.current
+    val bannerFocus = LocalUpdateBannerFocus.current
     val iptv by app.iptv.state.collectAsState()
     val lib = iptv.library
     val englishOnly = prefs.englishVodOnly
@@ -392,7 +409,17 @@ fun SeriesScreen(nav: Navigator) {
             if (featured != null) {
                 FullBleedBackdrop(featMeta?.backdrop ?: featured.poster, featured.title)
             }
-            Column(Modifier.fillMaxSize().padding(start = 74.dp, end = 36.dp, top = 34.dp, bottom = 18.dp)) {
+            Column(
+                Modifier.fillMaxSize()
+                    .padding(start = 74.dp, end = 36.dp, top = 34.dp, bottom = 18.dp)
+                    .focusProperties {
+                        exit = { dir ->
+                            if (dir == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
+                            else FocusRequester.Default
+                        }
+                    }
+                    .focusGroup(),
+            ) {
                 if (lib.series == 0) {
                     Text("Series", color = Color.White, fontSize = 30.sp, fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(18.dp))
@@ -439,7 +466,9 @@ fun SeriesScreen(nav: Navigator) {
                                 Chip(
                                     label = DisplayNames.cleanGroup(g),
                                     selected = g == group,
-                                    modifier = Modifier.rowFocusItem(groupRF, idx),
+                                    modifier = Modifier
+                                        .rowFocusItem(groupRF, idx)
+                                        .focusProperties { up = bannerFocus ?: FocusRequester.Cancel },
                                 ) {
                                     group = g
                                     nav.seriesGroup = g

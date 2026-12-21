@@ -256,7 +256,7 @@ class Library(context: Context) {
     fun seriesInGroups(allowed: List<String>): Paged<Series> = pagedIn("series", allowed, { readSeries(it, withEpisodes = false) }, SERIES_COLS)
 
     private fun <T> pagedIn(table: String, allowed: List<String>, read: (Cursor) -> T, cols: String): Paged<T> {
-        if (allowed.isEmpty() || allowed.size > 400) return paged(table, null, read, cols)
+        if (allowed.isEmpty() || allowed.size > 900) return paged(table, null, read, cols)
         val placeholders = allowed.joinToString(",") { "?" }
         val where = " WHERE grp IN ($placeholders)"
         val args = allowed.toTypedArray()
@@ -315,13 +315,32 @@ class Library(context: Context) {
         return if (explicit.size >= n) explicit.take(n) else (explicit + english.filter { it !in explicit }).take(n)
     }
 
-    fun searchMovies(q: String, n: Int): List<Vod> =
-        query("SELECT $MOVIE_COLS FROM movies WHERE tl LIKE ? ESCAPE '\\' ORDER BY added DESC LIMIT $n", arrayOf(like(q)), ::readMovie)
+    fun searchMovies(q: String, n: Int, englishOnly: Boolean = false): List<Vod> {
+        if (!englishOnly) {
+            return query("SELECT $MOVIE_COLS FROM movies WHERE tl LIKE ? ESCAPE '\\' ORDER BY added DESC LIMIT $n", arrayOf(like(q)), ::readMovie)
+        }
+        val pool = query(
+            "SELECT $MOVIE_COLS FROM movies WHERE tl LIKE ? ESCAPE '\\' ORDER BY added DESC LIMIT ${(n * 12).coerceIn(240, 600)}",
+            arrayOf(like(q)),
+            ::readMovie,
+        )
+        return pool.filter { DisplayNames.isEnglishMedia(it.title, it.group) }.take(n)
+    }
 
-    fun searchSeries(q: String, n: Int): List<Series> =
-        query("SELECT $SERIES_COLS FROM series WHERE tl LIKE ? ESCAPE '\\' ORDER BY added DESC LIMIT $n", arrayOf(like(q))) {
+    fun searchSeries(q: String, n: Int, englishOnly: Boolean = false): List<Series> {
+        if (!englishOnly) {
+            return query("SELECT $SERIES_COLS FROM series WHERE tl LIKE ? ESCAPE '\\' ORDER BY added DESC LIMIT $n", arrayOf(like(q))) {
+                readSeries(it, withEpisodes = false)
+            }
+        }
+        val pool = query(
+            "SELECT $SERIES_COLS FROM series WHERE tl LIKE ? ESCAPE '\\' ORDER BY added DESC LIMIT ${(n * 12).coerceIn(240, 600)}",
+            arrayOf(like(q)),
+        ) {
             readSeries(it, withEpisodes = false)
         }
+        return pool.filter { DisplayNames.isEnglishMedia(it.title, it.group) }.take(n)
+    }
 
     /**
      * Matches up to ~20 titles in ONE single table scan (no ORDER BY sort, English-only)
@@ -376,16 +395,30 @@ class Library(context: Context) {
         return out
     }
 
-    /** Films in [group] (or all) whose title contains [q], newest first; for the phone remote. */
-    fun findMovies(group: String?, q: String): Paged<Vod> = filtered("movies", group, q, MOVIE_COLS, ::readMovie)
+    /** Films in [group] (or [allowedGroups] / all) whose title contains [q], newest first; for the phone remote. */
+    fun findMovies(group: String?, q: String, allowedGroups: List<String>? = null): Paged<Vod> =
+        filtered("movies", group, q, allowedGroups, MOVIE_COLS, ::readMovie)
 
-    fun findSeries(group: String?, q: String): Paged<Series> =
-        filtered("series", group, q, SERIES_COLS) { readSeries(it, withEpisodes = false) }
+    fun findSeries(group: String?, q: String, allowedGroups: List<String>? = null): Paged<Series> =
+        filtered("series", group, q, allowedGroups, SERIES_COLS) { readSeries(it, withEpisodes = false) }
 
-    private fun <T> filtered(table: String, group: String?, q: String, cols: String, read: (Cursor) -> T): Paged<T> {
+    private fun <T> filtered(
+        table: String,
+        group: String?,
+        q: String,
+        allowedGroups: List<String>?,
+        cols: String,
+        read: (Cursor) -> T,
+    ): Paged<T> {
         val conds = ArrayList<String>()
         val args = ArrayList<String>()
-        if (!group.isNullOrEmpty()) { conds += "grp = ?"; args += group }
+        if (!group.isNullOrEmpty()) {
+            conds += "grp = ?"
+            args += group
+        } else if (!allowedGroups.isNullOrEmpty() && allowedGroups.size <= 900) {
+            conds += "grp IN (${allowedGroups.joinToString(",") { "?" }})"
+            args.addAll(allowedGroups)
+        }
         if (q.isNotEmpty()) { conds += "tl LIKE ? ESCAPE '\\'"; args += like(q) }
         val where = if (conds.isEmpty()) "" else " WHERE " + conds.joinToString(" AND ")
         val a = args.toTypedArray().ifEmpty { null }

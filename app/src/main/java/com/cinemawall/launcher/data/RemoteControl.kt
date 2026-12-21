@@ -257,7 +257,8 @@ class RemoteControl(
             "moviecats" -> {
                 val arr = JSONArray()
                 var bytes = 300
-                for (g in s.library.movieGroups) {
+                val cats = if (prefs.englishVodOnly) s.library.movieGroups.filter { DisplayNames.isEnglishGroup(it) } else s.library.movieGroups
+                for (g in cats) {
                     val obj = JSONObject().put("id", g).put("label", DisplayNames.cleanGroup(g))
                     val sz = obj.toString().toByteArray().size + 1
                     if (bytes + sz > MAX_REPLY) break
@@ -267,8 +268,11 @@ class RemoteControl(
                 reply(rq, "moviecats", arr)
             }
             "movies" -> {
-                val list = iptv.library.findMovies(cat, q)
+                val englishOnly = prefs.englishVodOnly
+                val allowed = if (cat.isEmpty() && englishOnly) s.library.movieGroups.filter { DisplayNames.isEnglishGroup(it) } else null
+                val list = iptv.library.findMovies(cat, q, allowed)
                 val (items, next) = page(list, from) { m ->
+                    if (englishOnly && !DisplayNames.isEnglishMedia(m.title, m.group)) return@page null
                     val sub = listOfNotNull(m.year, DisplayNames.cleanGroup(m.group).ifBlank { null }).joinToString(" · ")
                     val obj = JSONObject()
                         .put("id", m.id)
@@ -286,7 +290,8 @@ class RemoteControl(
             "seriescats" -> {
                 val arr = JSONArray()
                 var bytes = 300
-                for (g in s.library.seriesGroups) {
+                val cats = if (prefs.englishVodOnly) s.library.seriesGroups.filter { DisplayNames.isEnglishGroup(it) } else s.library.seriesGroups
+                for (g in cats) {
                     val obj = JSONObject().put("id", g).put("label", DisplayNames.cleanGroup(g))
                     val sz = obj.toString().toByteArray().size + 1
                     if (bytes + sz > MAX_REPLY) break
@@ -296,8 +301,11 @@ class RemoteControl(
                 reply(rq, "seriescats", arr)
             }
             "series" -> {
-                val list = iptv.library.findSeries(cat, q)
+                val englishOnly = prefs.englishVodOnly
+                val allowed = if (cat.isEmpty() && englishOnly) s.library.seriesGroups.filter { DisplayNames.isEnglishGroup(it) } else null
+                val list = iptv.library.findSeries(cat, q, allowed)
                 val (items, next) = page(list, from) { x ->
+                    if (englishOnly && !DisplayNames.isEnglishMedia(x.title, x.group)) return@page null
                     val obj = JSONObject()
                         .put("id", x.id)
                         .put("title", DisplayNames.cleanTitle(x.title))
@@ -464,12 +472,19 @@ class RemoteControl(
 
     /** Fits as many items as the relay's 4 KB message allows; returns them and where to continue. */
     /** [page] for a list read from the library a page at a time. */
-    private fun <T> page(list: Paged<T>, from: Int, toJson: (T) -> JSONObject): Pair<JSONArray, Int> {
+    private fun <T> page(list: Paged<T>, from: Int, toJson: (T) -> JSONObject?): Pair<JSONArray, Int> {
         val arr = JSONArray()
         var bytes = 300
         var i = from
-        while (i < list.size) {
-            val item = toJson(list[i] ?: break)
+        var scanned = 0
+        while (i < list.size && scanned < 250) {
+            scanned++
+            val raw = list[i] ?: break
+            val item = toJson(raw)
+            if (item == null) {
+                i++
+                continue
+            }
             val size = item.toString().toByteArray().size + 1
             if (bytes + size > MAX_REPLY && arr.length() > 0) break
             arr.put(item)

@@ -68,12 +68,42 @@ object NetflixTop10Parser {
         """\b(COCOMELON|PEPPA\s*PIG|PAW\s*PATROL|BLIPPI|DANNY\s*GO|MS\.?\s*RACHEL|BABY\s*SHARK|BLUEY|TELETUBBIES|PJ\s*MASKS|GABBY'?S\s*DOLLHOUSE|NUMBERBLOCKS|ALPHABLOCKS|THOMAS\s*(&|AND)\s*FRIENDS|HEY\s*DUGGEE|BING|OCTONAUTS|FIREMAN\s*SAM|BOB\s*THE\s*BUILDER|LITTLE\s*ANGEL|SUPER\s*SIMPLE\s*SONGS|HOT\s*WHEELS\s*LET'?S\s*RACE|BARBIE\s*MYSTERIES|UFC\s*\d+|WWE\s*(RAW|SMACKDOWN|NXT|WRESTLEMANIA|SUMMERSLAM|ROYAL\s*RUMBLE)|F1\s*GRAND\s*PRIX|PREMIER\s*LEAGUE\s*HIGHLIGHTS)\b""",
         RegexOption.IGNORE_CASE,
     )
+    private val promoTitle = Regex(
+        """\b(WORLD\s+PREMIERE|RED\s+CARPET|PREMIERE|BEHIND\s+THE\s+SCENES|MAKING\s+OF|FEATURETTE|INTERVIEW|INTERVIEWS|FIRST\s+LOOK|SNEAK\s+PEEK|SPECIAL\s+LOOK|OFFICIAL\s+TRAILER|TRAILER|PROMO|RECAP|LIVESTREAM|LIVE\s+STREAM|Q\s*&\s*A|AFTER\s*SHOW|AFTERSHOW|CAST\s+SPECIAL|TV\s+SPECIAL)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
-    /** True if a title/group is suitable for the adult Home screen (not toddler/kids or sports replays). */
+    /** True if a title/group is suitable for the adult Home screen (not toddler/kids, sports replays, or premieres/promos). */
     fun isHomeFriendly(title: String, group: String = ""): Boolean {
         if (kidsTitle.containsMatchIn(title)) return false
+        if (promoTitle.containsMatchIn(title)) return false
         if (group.isNotBlank() && kidsOrSportsGroup.containsMatchIn(group)) return false
         return true
+    }
+
+    /**
+     * Parses an IPTV duration string (e.g. "00:10:23", "02:15:00", "1h 45m", "12m")
+     * into whole minutes. Returns null if blank, unparseable, or a 0-minute placeholder
+     * like "00:00:00".
+     */
+    fun parseDurationMinutes(raw: String?): Int? {
+        val s = raw?.trim().orEmpty()
+        if (s.isEmpty()) return null
+        val hms = Regex("""^(\d{1,2}):(\d{2})(?::(\d{2}))?$""").matchEntire(s)
+        if (hms != null) {
+            val a = hms.groupValues[1].toIntOrNull() ?: return null
+            val b = hms.groupValues[2].toIntOrNull() ?: return null
+            val mins = if (hms.groupValues[3].isNotEmpty()) a * 60 + b else a
+            return mins.takeIf { it > 0 }
+        }
+        val hm = Regex("""(?:(\d+)\s*h)?\s*(?:(\d+)\s*(?:m|min|mins|minutes?))?""", RegexOption.IGNORE_CASE).matchEntire(s)
+        if (hm != null && (hm.groupValues[1].isNotEmpty() || hm.groupValues[2].isNotEmpty())) {
+            val h = hm.groupValues[1].toIntOrNull() ?: 0
+            val m = hm.groupValues[2].toIntOrNull() ?: 0
+            val total = h * 60 + m
+            return total.takeIf { it > 0 }
+        }
+        return null
     }
 
     fun cleanSearchTitle(raw: String, parentShow: String? = null): String {

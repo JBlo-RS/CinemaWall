@@ -1,8 +1,11 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.cinemawall.launcher.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,23 +23,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -57,13 +61,12 @@ import com.cinemawall.launcher.data.Programme
 import com.cinemawall.launcher.ui.AppShell
 import com.cinemawall.launcher.ui.Artwork
 import com.cinemawall.launcher.ui.AutoFocus
-import com.cinemawall.launcher.ui.ChannelCard
-import com.cinemawall.launcher.ui.Chip
 import com.cinemawall.launcher.ui.DisplayFont
 import com.cinemawall.launcher.ui.EmptyNote
 import com.cinemawall.launcher.ui.GlassMetaPill
 import com.cinemawall.launcher.ui.LiveBadge
 import com.cinemawall.launcher.ui.LocalCw
+import com.cinemawall.launcher.ui.LocalUpdateBannerFocus
 import com.cinemawall.launcher.ui.Navigator
 import com.cinemawall.launcher.ui.Pill
 import com.cinemawall.launcher.ui.Route
@@ -73,14 +76,15 @@ import com.cinemawall.launcher.ui.bleed
 import com.cinemawall.launcher.ui.clock
 import com.cinemawall.launcher.ui.rememberNow
 import com.cinemawall.launcher.ui.tvFocusable
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 private const val WINDOW_MIN = 180
+private const val STEP_MIN = 120
+private const val MAX_OFFSET_MIN = 24 * 60
 private const val CHANNEL_COL = 152
-
-private enum class LiveMode(val label: String) { Epg("EPG grid"), Grid("Channels grid") }
 
 private sealed interface Seg {
     val minutes: Float
@@ -110,9 +114,13 @@ fun LiveScreen(nav: Navigator) {
     val app = CinemaWallApp.instance
     val prefs = app.prefs
     val cw = LocalCw.current
+    val bannerFocus = LocalUpdateBannerFocus.current
     val iptv by app.iptv.state.collectAsState()
     val now = rememberNow(30_000L)
-    val ws = now - now % (30 * 60_000L)
+    var offsetMin by remember { mutableIntStateOf(0) }
+    var shiftDir by remember { mutableIntStateOf(0) }
+    val baseWs = now - now % (30 * 60_000L)
+    val ws = baseWs + offsetMin * 60_000L
     val we = ws + WINDOW_MIN * 60_000L
 
     val favIds = prefs.favourites
@@ -138,7 +146,6 @@ fun LiveScreen(nav: Navigator) {
                 }
         )
     }
-    var mode by remember { mutableStateOf(LiveMode.Epg) }
     var showGroupMenu by remember { mutableStateOf(false) }
 
     val shown = remember(iptv, favs, group, hideNoGuide) { channelsIn(group) }
@@ -157,10 +164,25 @@ fun LiveScreen(nav: Navigator) {
     val previewChannel = previewChannelId?.let { iptv.channel(it) } ?: target ?: shown.firstOrNull()
 
     val firstFocus = remember { FocusRequester() }
-    AutoFocus(firstFocus, group to mode)
+    val shiftFocus = remember { FocusRequester() }
+    AutoFocus(firstFocus, group)
 
-    // Back closes the Groups / Actions drawer before leaving Live TV
+    LaunchedEffect(offsetMin) {
+        if (shiftDir != 0) {
+            delay(40)
+            try { shiftFocus.requestFocus() } catch (_: Exception) {
+                try { firstFocus.requestFocus() } catch (_: Exception) {}
+            }
+            shiftDir = 0
+        }
+    }
+
+    // Back closes the Groups / Actions drawer first, or jumps back to Now if scrolled ahead
     BackHandler(enabled = showGroupMenu) { showGroupMenu = false }
+    BackHandler(enabled = !showGroupMenu && offsetMin > 0) {
+        shiftDir = -1
+        offsetMin = 0
+    }
 
     // Pressing OK on a channel:
     // - If it's a different channel, switch the top-right preview to it (stays in EPG).
@@ -183,28 +205,15 @@ fun LiveScreen(nav: Navigator) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Column(
                 Modifier.fillMaxSize()
-                    .padding(start = 74.dp, end = 36.dp, top = 20.dp, bottom = 16.dp)
-            ) {
-                // ----- Top centered NexTV view bar (including instant Groups button) -----
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Chip("Groups · ${DisplayNames.cleanGroup(group)}", selected = showGroupMenu) {
-                            showGroupMenu = true
+                    .padding(start = 74.dp, end = 36.dp, top = 24.dp, bottom = 16.dp)
+                    .focusProperties {
+                        exit = { dir ->
+                            if (dir == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
+                            else FocusRequester.Default
                         }
-                        Chip("Favourites", group == "Favourites") {
-                            group = "Favourites"; nav.guideGroup = "Favourites"; focusId = null; selChannel = null; selProg = null
-                        }
-                        Chip(LiveMode.Grid.label, mode == LiveMode.Grid) { mode = LiveMode.Grid }
-                        Chip(LiveMode.Epg.label, mode == LiveMode.Epg) { mode = LiveMode.Epg }
                     }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
+                    .focusGroup(),
+            ) {
                 if (iptv.channels.isEmpty()) {
                     EmptyNote(
                         if (iptv.loading) "Loading channels…" else "No live channels yet",
@@ -235,6 +244,7 @@ fun LiveScreen(nav: Navigator) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         GlassMetaPill(cleanName, highlight = isPlayingThis)
                                         if (quality.isNotEmpty()) GlassMetaPill(quality, highlight = true)
+                                        GlassMetaPill(DisplayNames.cleanGroup(group))
                                         if (isPlayingThis) LiveBadge("PLAYING")
                                     }
                                     Text(
@@ -256,8 +266,11 @@ fun LiveScreen(nav: Navigator) {
                                     )
                                 }
                                 Text(
-                                    if (isPlayingThis) "OK for full screen  ·  ◀ past logo (or hold OK) for groups & favourites"
-                                    else "OK to play in preview  ·  ◀ past logo (or hold OK) for groups & favourites",
+                                    when {
+                                        offsetMin > 0 -> "Back for Now  ·  ◀▶ browse guide (up to 24h)  ·  OK to watch"
+                                        isPlayingThis -> "OK for full screen  ·  ◀ on logo for groups  ·  ▶ browse up to 24h ahead"
+                                        else -> "OK to play in preview  ·  ◀ on logo for groups  ·  ▶ browse up to 24h ahead"
+                                    },
                                     color = cw.muted, fontSize = 12.sp,
                                 )
                             }
@@ -267,6 +280,7 @@ fun LiveScreen(nav: Navigator) {
                         Box(
                             Modifier
                                 .size(312.dp, 176.dp)
+                                .focusProperties { up = bannerFocus ?: FocusRequester.Cancel }
                                 .tvFocusable(RoundedCornerShape(14.dp), scale = 1.03f) {
                                     previewChannel?.let { nav.go(Route.PlayLive(it.id)) }
                                 }
@@ -299,36 +313,19 @@ fun LiveScreen(nav: Navigator) {
                     if (shown.isEmpty()) {
                         EmptyNote(
                             if (group == "Favourites") "No favourites yet" else "Nothing in this group",
-                            "Press ≡ Menu on any channel to switch groups or add favourites.",
+                            "Press ◀ or ≡ Menu to switch groups or add favourites.",
                         )
-                    } else if (mode == LiveMode.Grid) {
-                        // ----- NexTV Channels Grid -----
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(5),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = RowPad,
-                            modifier = Modifier.weight(1f).bleed(),
-                        ) {
-                            itemsIndexed(shown, key = { _, c -> c.id }) { i, c ->
-                                ChannelCard(
-                                    channel = c,
-                                    programme = iptv.nowOn(c, now),
-                                    now = now,
-                                    favourite = prefs.isFavourite(c.id),
-                                    modifier = if (i == 0) Modifier.focusRequester(firstFocus) else Modifier,
-                                    width = 216.dp,
-                                    onFocus = { selChannel = c; selProg = null; focusId = c.id },
-                                    onMenu = { selChannel = c; showGroupMenu = true },
-                                ) { onSelectChannel(c) }
-                            }
-                        }
                     } else {
-                        // ----- Full-Width NexTV EPG Timeline Grid -----
-                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                        // ----- Full-Width NexTV EPG Timeline Grid (scrollable 24h ahead at zero extra RAM) -----
+                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                formatDay(now), color = Color(0xFF9EA5B8), fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold, modifier = Modifier.width((CHANNEL_COL + 8).dp),
+                                if (offsetMin > 0) "${formatDay(ws)}  (+${offsetMin / 60}h)" else formatDay(ws),
+                                color = if (offsetMin > 0) cw.accent else Color(0xFF9EA5B8),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.width((CHANNEL_COL + 8).dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             for (i in 0 until WINDOW_MIN / 30) {
                                 Text(
@@ -347,19 +344,33 @@ fun LiveScreen(nav: Navigator) {
                                         ws = ws,
                                         we = we,
                                         now = now,
+                                        offsetMin = offsetMin,
                                         isPlaying = previewChannel?.id == c.id,
                                         focus = if (i == focusIdx) firstFocus else null,
+                                        shiftFocus = if (i == focusIdx) shiftFocus else null,
+                                        shiftDir = shiftDir,
+                                        onShiftTime = { delta ->
+                                            val next = (offsetMin + delta).coerceIn(0, MAX_OFFSET_MIN)
+                                            if (next != offsetMin) {
+                                                focusId = c.id
+                                                selChannel = c
+                                                shiftDir = if (delta > 0) 1 else -1
+                                                offsetMin = next
+                                            }
+                                        },
                                         onSelect = { p -> selChannel = c; selProg = p; focusId = c.id },
                                         onPlay = { onSelectChannel(c) },
                                         onMenu = { selChannel = c; showGroupMenu = true },
                                     )
                                 }
                             }
-                            val frac = ((now - ws).toFloat() / (we - ws)).coerceIn(0f, 1f)
-                            Box(
-                                Modifier.offset(x = (CHANNEL_COL + 8).dp + gridW * frac).width(2.dp).fillMaxHeight()
-                                    .background(Color(0xCCFFFFFF))
-                            )
+                            if (now in ws..we) {
+                                val frac = ((now - ws).toFloat() / (we - ws)).coerceIn(0f, 1f)
+                                Box(
+                                    Modifier.offset(x = (CHANNEL_COL + 8).dp + gridW * frac).width(2.dp).fillMaxHeight()
+                                        .background(Color(0xCCFFFFFF))
+                                )
+                            }
                         }
                     }
                 }
@@ -491,13 +502,19 @@ private fun NexEpgRow(
     ws: Long,
     we: Long,
     now: Long,
+    offsetMin: Int,
     isPlaying: Boolean,
     focus: FocusRequester?,
+    shiftFocus: FocusRequester?,
+    shiftDir: Int,
+    onShiftTime: (Int) -> Unit,
     onSelect: (Programme?) -> Unit,
     onPlay: () -> Unit,
     onMenu: () -> Unit,
 ) {
     val segs = remember(progs, ws) { segments(progs, ws, we) }
+    val firstShowIdx = segs.indexOfFirst { it is Seg.Show }
+    val lastShowIdx = segs.indexOfLast { it is Seg.Show }
     val cleanName = DisplayNames.cleanChannel(c.name)
     val tint = logoTints[(c.id.hashCode() and 0x7fffffff) % logoTints.size]
 
@@ -535,7 +552,7 @@ private fun NexEpgRow(
             )
         }
         Spacer(Modifier.width(4.dp))
-        segs.forEach { seg ->
+        segs.forEachIndexed { idx, seg ->
             when (seg) {
                 is Seg.Gap -> Box(
                     Modifier.weight(seg.minutes.coerceAtLeast(1f)).fillMaxHeight().clip(RoundedCornerShape(6.dp))
@@ -554,9 +571,32 @@ private fun NexEpgRow(
                         on -> Color(0xFF282A33)
                         else -> Color(0xFF17181E)
                     }
+                    val attachShift = shiftFocus != null && (
+                        (shiftDir > 0 && idx == firstShowIdx) ||
+                            (shiftDir < 0 && idx == lastShowIdx)
+                        )
                     Box(
                         Modifier.weight(seg.minutes.coerceAtLeast(1f)).fillMaxHeight()
+                            .then(if (attachShift) Modifier.focusRequester(shiftFocus!!) else Modifier)
                             .onFocusChanged { focused = it.isFocused }
+                            .onPreviewKeyEvent { e ->
+                                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (e.nativeKeyEvent.keyCode) {
+                                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                        if (idx == lastShowIdx && offsetMin < MAX_OFFSET_MIN) {
+                                            onShiftTime(STEP_MIN)
+                                            true
+                                        } else false
+                                    }
+                                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                        if (idx == firstShowIdx && offsetMin > 0) {
+                                            onShiftTime(-STEP_MIN)
+                                            true
+                                        } else false
+                                    }
+                                    else -> false
+                                }
+                            }
                             .tvFocusable(RoundedCornerShape(6.dp), scale = 1.02f, ring = false, onFocus = { onSelect(seg.p) }, onMenu = onMenu, onClick = onPlay)
                             .background(bg)
                             .padding(horizontal = 12.dp),

@@ -136,4 +136,43 @@ class AiLogicTests {
         val redacted = CrashGuard.redact("Error calling https://api.google.com/?key=AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz12345")
         assertFalse(redacted.contains("AbCdEfGhIj"))
     }
+
+    @Test fun `strict movie matching blocks premieres, interviews and loose prefix matches while allowing CAMs`() {
+        val badOnly = listOf(
+            Vod("1", "EN - Avengers: Doomsday World Premiere (2026)", null, "Movies", "s1", "2026", 1),
+            Vod("2", "Avengers: Doomsday Interview (2026)", null, "Movies", "s2", "2026", 2),
+            Vod("3", "Avengers: Doomsday Behind the Scenes", null, "Movies", "s3", "2026", 3),
+            Vod("4", "Avengers: Doomsday (2012)", null, "Movies", "s4", "2012", 4),
+        )
+        assertNull(AiLogic.pickBestMovie(badOnly, "Avengers: Doomsday", "2026", strictTitle = true))
+
+        // CAM rip of the actual film is still allowed when it is the only copy
+        val camOnly = badOnly + Vod("5", "EN - Avengers: Doomsday (2026) HDCAM", null, "New Releases", "s5", "2026", 5)
+        val pickedCam = AiLogic.pickBestMovie(camOnly, "Avengers: Doomsday", "2026", strictTitle = true)
+        assertNotNull(pickedCam)
+        assertEquals("5", pickedCam.id)
+
+        // Real HD copy beats CAM when both exist
+        val withHd = camOnly + Vod("6", "UK - Avengers: Doomsday (2026) 4K", null, "4K Movies", "s6", "2026", 6)
+        val ranked = AiLogic.rankMovies(withHd, "Avengers: Doomsday", "2026", strictTitle = true)
+        assertEquals(listOf("6", "5"), ranked.map { it.id })
+
+        // Title containing a year (Blade Runner 2049) still matches with strictTitle
+        val blade = listOf(Vod("7", "UK - Blade Runner 2049 4K", null, "4K Movies", "s7", null, 7))
+        assertEquals("7", AiLogic.pickBestMovie(blade, "Blade Runner 2049", "2017", strictTitle = true)?.id)
+    }
+
+    @Test fun `home filter blocks premiere titles and duration parser catches short clips without breaking placeholders`() {
+        assertFalse(NetflixTop10Parser.isHomeFriendly("Avengers: Doomsday World Premiere"))
+        assertFalse(NetflixTop10Parser.isHomeFriendly("Cast Interview: The Odyssey"))
+        assertTrue(NetflixTop10Parser.isHomeFriendly("Avengers: Doomsday"))
+        assertTrue(NetflixTop10Parser.isHomeFriendly("Spider-Man: Brand New Day"))
+
+        assertEquals(10, NetflixTop10Parser.parseDurationMinutes("00:10:23"))
+        assertEquals(152, NetflixTop10Parser.parseDurationMinutes("02:32:00"))
+        assertEquals(105, NetflixTop10Parser.parseDurationMinutes("1h 45m"))
+        assertEquals(12, NetflixTop10Parser.parseDurationMinutes("12m"))
+        assertNull(NetflixTop10Parser.parseDurationMinutes("00:00:00"))
+        assertNull(NetflixTop10Parser.parseDurationMinutes(""))
+    }
 }

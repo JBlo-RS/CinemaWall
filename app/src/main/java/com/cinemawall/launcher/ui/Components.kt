@@ -392,39 +392,36 @@ enum class Tab(val label: String) {
 
 private enum class RailGlyph { Home, Live, Movies, Series, Ask, Apps, Search, Settings }
 
+/**
+ * Uniform 22.dp optical icons for the collapsed & expanded left sidebar rail.
+ * Every icon shares the exact same visual footprint and bright tint so each tab
+ * is immediately recognizable from across the room even when the rail is closed.
+ */
 @Composable
 private fun RailIcon(glyph: RailGlyph, tint: Color) {
     when (glyph) {
-        RailGlyph.Home -> Icon(Icons.Filled.Home, null, tint = tint, modifier = Modifier.size(20.dp))
-        RailGlyph.Search -> Icon(Icons.Filled.Search, null, tint = tint, modifier = Modifier.size(20.dp))
-        RailGlyph.Settings -> Icon(Icons.Filled.Settings, null, tint = tint, modifier = Modifier.size(20.dp))
-        RailGlyph.Live -> Canvas(Modifier.size(19.dp)) {
-            val s = Stroke(width = 1.9.dp.toPx())
-            drawRoundRect(tint, Offset(1.dp.toPx(), 3.dp.toPx()), Size(size.width - 2.dp.toPx(), size.height - 8.dp.toPx()), CornerRadius(3.dp.toPx()), style = s)
-            drawLine(tint, Offset(6.dp.toPx(), size.height - 2.dp.toPx()), Offset(size.width - 6.dp.toPx(), size.height - 2.dp.toPx()), strokeWidth = 1.9.dp.toPx())
-            drawCircle(tint, radius = 2.dp.toPx(), center = Offset(size.width / 2f, size.height / 2f - 1.dp.toPx()))
+        RailGlyph.Home -> Icon(Icons.Filled.Home, null, tint = tint, modifier = Modifier.size(22.dp))
+        RailGlyph.Settings -> Icon(Icons.Filled.Settings, null, tint = tint, modifier = Modifier.size(22.dp))
+        RailGlyph.Search -> Canvas(Modifier.size(22.dp)) {
+            val stroke = 2.4.dp.toPx()
+            val r = 6.2.dp.toPx()
+            val c = Offset(9.2.dp.toPx(), 9.2.dp.toPx())
+            drawCircle(tint, radius = r, center = c, style = Stroke(width = stroke))
+            drawLine(
+                tint,
+                start = Offset(c.x + r * 0.72f, c.y + r * 0.72f),
+                end = Offset(19.2.dp.toPx(), 19.2.dp.toPx()),
+                strokeWidth = 2.6.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
         }
-        RailGlyph.Movies -> Canvas(Modifier.size(19.dp)) {
-            val s = Stroke(width = 1.8.dp.toPx())
-            drawRoundRect(tint, Offset(2.dp.toPx(), 2.dp.toPx()), Size(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()), CornerRadius(3.dp.toPx()), style = s)
-            val tri = Path().apply {
-                moveTo(8.dp.toPx(), 6.dp.toPx())
-                lineTo(14.dp.toPx(), 9.5.dp.toPx())
-                lineTo(8.dp.toPx(), 13.dp.toPx())
-                close()
-            }
-            drawPath(tri, tint)
-        }
-        RailGlyph.Series -> Canvas(Modifier.size(19.dp)) {
-            val s = Stroke(width = 1.8.dp.toPx())
-            drawRoundRect(tint, Offset(2.dp.toPx(), 5.dp.toPx()), Size(size.width - 6.dp.toPx(), size.height - 7.dp.toPx()), CornerRadius(2.5.dp.toPx()), style = s)
-            drawLine(tint, Offset(5.dp.toPx(), 2.5.dp.toPx()), Offset(size.width - 2.dp.toPx(), 2.5.dp.toPx()), strokeWidth = 1.7.dp.toPx())
-            drawLine(tint, Offset(size.width - 2.dp.toPx(), 2.5.dp.toPx()), Offset(size.width - 2.dp.toPx(), size.height - 5.dp.toPx()), strokeWidth = 1.7.dp.toPx())
-        }
-        RailGlyph.Ask -> Canvas(Modifier.size(19.dp)) {
-            val cx = size.width / 2f; val cy = size.height / 2f
-            val r = size.width * 0.44f; val m = r * 0.28f
-            val p = Path().apply {
+        RailGlyph.Ask -> Canvas(Modifier.size(22.dp)) {
+            // Bold 4-point AI sparkle + small companion sparkle
+            val cx = 9.5.dp.toPx()
+            val cy = 11.5.dp.toPx()
+            val r = 8.2.dp.toPx()
+            val m = r * 0.28f
+            val big = Path().apply {
                 moveTo(cx, cy - r)
                 quadraticTo(cx + m, cy - m, cx + r, cy)
                 quadraticTo(cx + m, cy + m, cx, cy + r)
@@ -432,16 +429,95 @@ private fun RailIcon(glyph: RailGlyph, tint: Color) {
                 quadraticTo(cx - m, cy - m, cx, cy - r)
                 close()
             }
-            drawPath(p, tint)
+            drawPath(big, tint)
+            val sx = 17.5.dp.toPx()
+            val sy = 5.2.dp.toPx()
+            val sr = 3.4.dp.toPx()
+            val sm = sr * 0.30f
+            val small = Path().apply {
+                moveTo(sx, sy - sr)
+                quadraticTo(sx + sm, sy - sm, sx + sr, sy)
+                quadraticTo(sx + sm, sy + sm, sx, sy + sr)
+                quadraticTo(sx - sm, sy + sm, sx - sr, sy)
+                quadraticTo(sx - sm, sy - sm, sx, sy - sr)
+                close()
+            }
+            drawPath(small, tint)
         }
-        RailGlyph.Apps -> Canvas(Modifier.size(18.dp)) {
-            val g = 2.4.dp.toPx()
-            val w = (size.width - g * 3) / 2f
-            val cr = CornerRadius(2.dp.toPx())
-            drawRoundRect(tint, Offset(g, g), Size(w, w), cr)
-            drawRoundRect(tint, Offset(g * 2 + w, g), Size(w, w), cr)
-            drawRoundRect(tint, Offset(g, g * 2 + w), Size(w, w), cr)
-            drawRoundRect(tint, Offset(g * 2 + w, g * 2 + w), Size(w, w), cr)
+        RailGlyph.Live -> Canvas(Modifier.size(22.dp)) {
+            // Classic TV set with V-antenna ears and crisp screen frame
+            val stroke = 2.0.dp.toPx()
+            val cap = androidx.compose.ui.graphics.StrokeCap.Round
+            drawLine(tint, Offset(7.dp.toPx(), 2.5.dp.toPx()), Offset(10.5.dp.toPx(), 6.dp.toPx()), strokeWidth = 1.9.dp.toPx(), cap = cap)
+            drawLine(tint, Offset(15.dp.toPx(), 2.5.dp.toPx()), Offset(11.5.dp.toPx(), 6.dp.toPx()), strokeWidth = 1.9.dp.toPx(), cap = cap)
+            drawRoundRect(
+                tint,
+                topLeft = Offset(2.dp.toPx(), 6.dp.toPx()),
+                size = Size(18.dp.toPx(), 12.dp.toPx()),
+                cornerRadius = CornerRadius(3.dp.toPx()),
+                style = Stroke(width = stroke),
+            )
+            // Small solid broadcast dot inside the screen + TV stand
+            drawCircle(tint, radius = 2.1.dp.toPx(), center = Offset(11.dp.toPx(), 12.dp.toPx()))
+            drawLine(tint, Offset(7.dp.toPx(), 20.dp.toPx()), Offset(15.dp.toPx(), 20.dp.toPx()), strokeWidth = 2.0.dp.toPx(), cap = cap)
+        }
+        RailGlyph.Movies -> Canvas(Modifier.size(22.dp)) {
+            // Bold filmstrip with sprocket holes on both sides (unmistakably Movies)
+            val stroke = 1.9.dp.toPx()
+            drawRoundRect(
+                tint,
+                topLeft = Offset(2.dp.toPx(), 3.dp.toPx()),
+                size = Size(18.dp.toPx(), 16.dp.toPx()),
+                cornerRadius = CornerRadius(2.8.dp.toPx()),
+                style = Stroke(width = stroke),
+            )
+            // Vertical sprocket rails
+            drawLine(tint, Offset(6.2.dp.toPx(), 3.dp.toPx()), Offset(6.2.dp.toPx(), 19.dp.toPx()), strokeWidth = 1.6.dp.toPx())
+            drawLine(tint, Offset(15.8.dp.toPx(), 3.dp.toPx()), Offset(15.8.dp.toPx(), 19.dp.toPx()), strokeWidth = 1.6.dp.toPx())
+            // Sprocket ticks left & right
+            for (y in listOf(7.dp.toPx(), 11.dp.toPx(), 15.dp.toPx())) {
+                drawLine(tint, Offset(2.dp.toPx(), y), Offset(6.2.dp.toPx(), y), strokeWidth = 1.5.dp.toPx())
+                drawLine(tint, Offset(15.8.dp.toPx(), y), Offset(20.dp.toPx(), y), strokeWidth = 1.5.dp.toPx())
+            }
+            // Center play triangle inside film frame
+            val tri = Path().apply {
+                moveTo(9.2.dp.toPx(), 8.0.dp.toPx())
+                lineTo(13.8.dp.toPx(), 11.0.dp.toPx())
+                lineTo(9.2.dp.toPx(), 14.0.dp.toPx())
+                close()
+            }
+            drawPath(tri, tint)
+        }
+        RailGlyph.Series -> Canvas(Modifier.size(22.dp)) {
+            // Stacked episode cards (top layers + bold front card with play triangle)
+            val cap = androidx.compose.ui.graphics.StrokeCap.Round
+            drawLine(tint, Offset(6.dp.toPx(), 3.dp.toPx()), Offset(16.dp.toPx(), 3.dp.toPx()), strokeWidth = 2.0.dp.toPx(), cap = cap)
+            drawLine(tint, Offset(4.dp.toPx(), 6.2.dp.toPx()), Offset(18.dp.toPx(), 6.2.dp.toPx()), strokeWidth = 2.0.dp.toPx(), cap = cap)
+            drawRoundRect(
+                tint,
+                topLeft = Offset(2.dp.toPx(), 9.2.dp.toPx()),
+                size = Size(18.dp.toPx(), 10.5.dp.toPx()),
+                cornerRadius = CornerRadius(2.8.dp.toPx()),
+                style = Stroke(width = 2.0.dp.toPx()),
+            )
+            val tri = Path().apply {
+                moveTo(9.2.dp.toPx(), 11.8.dp.toPx())
+                lineTo(14.0.dp.toPx(), 14.45.dp.toPx())
+                lineTo(9.2.dp.toPx(), 17.1.dp.toPx())
+                close()
+            }
+            drawPath(tri, tint)
+        }
+        RailGlyph.Apps -> Canvas(Modifier.size(22.dp)) {
+            // Bold 2x2 rounded square app grid matching the exact optical size of every other icon
+            val pad = 2.2.dp.toPx()
+            val gap = 2.6.dp.toPx()
+            val w = (size.width - pad * 2 - gap) / 2f
+            val cr = CornerRadius(2.4.dp.toPx())
+            drawRoundRect(tint, Offset(pad, pad), Size(w, w), cr)
+            drawRoundRect(tint, Offset(pad + w + gap, pad), Size(w, w), cr)
+            drawRoundRect(tint, Offset(pad, pad + w + gap), Size(w, w), cr)
+            drawRoundRect(tint, Offset(pad + w + gap, pad + w + gap), Size(w, w), cr)
         }
     }
 }
@@ -449,7 +525,9 @@ private fun RailIcon(glyph: RailGlyph, tint: Color) {
 /**
  * True full-bleed NexTV shell: artwork fills 100% of the screen behind a
  * whisper-thin floating left icon rail that expands cleanly only when focused.
+ * Entering the rail from anywhere on the page always focuses the active tab.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun AppShell(
     current: Tab?,
@@ -457,12 +535,33 @@ fun AppShell(
     onSearch: () -> Unit,
     onSettings: () -> Unit,
     showClock: Boolean = true,
+    activeSearch: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val cw = LocalCw.current
     val now = rememberNow()
     var railExpanded by remember { mutableStateOf(false) }
-    val railWidth by animateDpAsState(if (railExpanded) 196.dp else 62.dp, label = "railW")
+    val railWidth by animateDpAsState(if (railExpanded) 200.dp else 64.dp, label = "railW")
+
+    val searchReq = remember { FocusRequester() }
+    val askReq = remember { FocusRequester() }
+    val homeReq = remember { FocusRequester() }
+    val liveReq = remember { FocusRequester() }
+    val moviesReq = remember { FocusRequester() }
+    val seriesReq = remember { FocusRequester() }
+    val appsReq = remember { FocusRequester() }
+    val settingsReq = remember { FocusRequester() }
+
+    val activeReq = when {
+        activeSearch -> searchReq
+        current == Tab.Ask -> askReq
+        current == Tab.Home -> homeReq
+        current == Tab.Live -> liveReq
+        current == Tab.Movies -> moviesReq
+        current == Tab.Series -> seriesReq
+        current == Tab.Apps -> appsReq
+        else -> homeReq
+    }
 
     Box(Modifier.fillMaxSize().background(cw.base)) {
         // Full-bleed content spans 100% edge-to-edge
@@ -487,23 +586,25 @@ fun AppShell(
                 .width(railWidth)
                 .background(
                     if (railExpanded) Brush.horizontalGradient(listOf(Color(0xF5050508), Color(0xE00A0B10)))
-                    else Brush.horizontalGradient(listOf(Color(0xB8000000), Color.Transparent))
+                    else Brush.horizontalGradient(listOf(Color(0xC8000000), Color.Transparent))
                 )
+                .focusProperties { enter = { activeReq } }
+                .focusGroup()
                 .onFocusChanged { railExpanded = it.hasFocus }
                 .padding(vertical = 26.dp, horizontal = 10.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Spacer(Modifier.height(10.dp))
-            RailItem(RailGlyph.Search, "Search", selected = false, expanded = railExpanded, onClick = onSearch)
-            RailItem(RailGlyph.Ask, "Ask AI", selected = current == Tab.Ask, expanded = railExpanded) { onTab(Tab.Ask) }
+            RailItem(RailGlyph.Search, "Search", selected = activeSearch, expanded = railExpanded, modifier = Modifier.focusRequester(searchReq), onClick = onSearch)
+            RailItem(RailGlyph.Ask, "Ask AI", selected = current == Tab.Ask, expanded = railExpanded, modifier = Modifier.focusRequester(askReq)) { onTab(Tab.Ask) }
             Spacer(Modifier.height(8.dp))
-            RailItem(RailGlyph.Home, "Home", selected = current == Tab.Home, expanded = railExpanded) { onTab(Tab.Home) }
-            RailItem(RailGlyph.Live, "Live TV", selected = current == Tab.Live, expanded = railExpanded) { onTab(Tab.Live) }
-            RailItem(RailGlyph.Movies, "Movies", selected = current == Tab.Movies, expanded = railExpanded) { onTab(Tab.Movies) }
-            RailItem(RailGlyph.Series, "Series", selected = current == Tab.Series, expanded = railExpanded) { onTab(Tab.Series) }
-            RailItem(RailGlyph.Apps, "Apps", selected = current == Tab.Apps, expanded = railExpanded) { onTab(Tab.Apps) }
+            RailItem(RailGlyph.Home, "Home", selected = current == Tab.Home, expanded = railExpanded, modifier = Modifier.focusRequester(homeReq)) { onTab(Tab.Home) }
+            RailItem(RailGlyph.Live, "Live TV", selected = current == Tab.Live, expanded = railExpanded, modifier = Modifier.focusRequester(liveReq)) { onTab(Tab.Live) }
+            RailItem(RailGlyph.Movies, "Movies", selected = current == Tab.Movies, expanded = railExpanded, modifier = Modifier.focusRequester(moviesReq)) { onTab(Tab.Movies) }
+            RailItem(RailGlyph.Series, "Series", selected = current == Tab.Series, expanded = railExpanded, modifier = Modifier.focusRequester(seriesReq)) { onTab(Tab.Series) }
+            RailItem(RailGlyph.Apps, "Apps", selected = current == Tab.Apps, expanded = railExpanded, modifier = Modifier.focusRequester(appsReq)) { onTab(Tab.Apps) }
             Spacer(Modifier.weight(1f))
-            RailItem(RailGlyph.Settings, "Settings", selected = false, expanded = railExpanded, onClick = onSettings)
+            RailItem(RailGlyph.Settings, "Settings", selected = false, expanded = railExpanded, modifier = Modifier.focusRequester(settingsReq), onClick = onSettings)
         }
     }
 }
@@ -514,22 +615,23 @@ private fun RailItem(
     label: String,
     selected: Boolean,
     expanded: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val cw = LocalCw.current
     var focused by remember { mutableStateOf(false) }
     val bg = when {
         focused -> Color.White
-        selected -> Color(0x22FFFFFF)
+        selected -> Color(0x26FFFFFF)
         else -> Color.Transparent
     }
     val fg = when {
         focused -> Color.Black
         selected -> Color.White
-        else -> Color(0xFF888F9E)
+        else -> Color(0xFFC2CAD8)
     }
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .height(44.dp)
             .onFocusChanged { focused = it.isFocused }
