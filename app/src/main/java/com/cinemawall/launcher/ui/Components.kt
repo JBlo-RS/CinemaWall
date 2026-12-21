@@ -568,13 +568,10 @@ fun AppShell(
 
     LaunchedEffect(railHasFocus) {
         if (railHasFocus) {
-            if (!railExpanded) {
-                railExpanded = true
-                try { activeReq.requestFocus() } catch (_: Exception) {}
-            }
+            railExpanded = true
         } else {
-            // Wait briefly before collapsing so moving Up/Down between sidebar items
-            // (which briefly drops hasFocus between children) never snaps back to activeReq.
+            // Brief delay before collapsing so Up/Down transitions between sidebar items
+            // never falsely collapse the rail.
             delay(60)
             railExpanded = false
         }
@@ -596,7 +593,10 @@ fun AppShell(
                 )
             }
 
-            // Whisper-thin transparent rail (expands into frosted glass only when focused)
+            // Whisper-thin transparent rail (expands into frosted glass only when focused).
+            // While collapsed, only the active tab is focusable so Left lands straight on it
+            // with zero 1-frame flash on another tab; once open, explicit up/down links keep
+            // navigation strictly inside the sidebar (never jumping to buttons underneath).
             Column(
                 Modifier
                     .align(Alignment.CenterStart)
@@ -606,32 +606,79 @@ fun AppShell(
                         if (railExpanded) Brush.horizontalGradient(listOf(Color(0xF5050508), Color(0xE00A0B10)))
                         else Brush.horizontalGradient(listOf(Color(0xC8000000), Color.Transparent))
                     )
-                    .onFocusChanged { railHasFocus = it.hasFocus }
+                    .onFocusChanged {
+                        if (it.hasFocus) railExpanded = true
+                        railHasFocus = it.hasFocus
+                    }
                     .padding(vertical = 26.dp, horizontal = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Spacer(Modifier.height(10.dp))
-                RailItem(RailGlyph.Search, "Search", selected = activeSearch, expanded = railExpanded, modifier = Modifier.focusRequester(searchReq), onClick = onSearch)
-                RailItem(RailGlyph.Ask, "Ask AI", selected = current == Tab.Ask, expanded = railExpanded, modifier = Modifier.focusRequester(askReq)) { onTab(Tab.Ask) }
+                RailItem(
+                    RailGlyph.Search, "Search", selected = activeSearch, expanded = railExpanded,
+                    canFocus = railExpanded || activeReq == searchReq,
+                    upTarget = FocusRequester.Cancel, downTarget = askReq,
+                    modifier = Modifier.focusRequester(searchReq), onClick = onSearch,
+                )
+                RailItem(
+                    RailGlyph.Ask, "Ask AI", selected = current == Tab.Ask, expanded = railExpanded,
+                    canFocus = railExpanded || activeReq == askReq,
+                    upTarget = searchReq, downTarget = homeReq,
+                    modifier = Modifier.focusRequester(askReq),
+                ) { onTab(Tab.Ask) }
                 Spacer(Modifier.height(8.dp))
-                RailItem(RailGlyph.Home, "Home", selected = current == Tab.Home, expanded = railExpanded, modifier = Modifier.focusRequester(homeReq)) { onTab(Tab.Home) }
-                RailItem(RailGlyph.Live, "Live TV", selected = current == Tab.Live, expanded = railExpanded, modifier = Modifier.focusRequester(liveReq)) { onTab(Tab.Live) }
-                RailItem(RailGlyph.Movies, "Movies", selected = current == Tab.Movies, expanded = railExpanded, modifier = Modifier.focusRequester(moviesReq)) { onTab(Tab.Movies) }
-                RailItem(RailGlyph.Series, "Series", selected = current == Tab.Series, expanded = railExpanded, modifier = Modifier.focusRequester(seriesReq)) { onTab(Tab.Series) }
-                RailItem(RailGlyph.Apps, "Apps", selected = current == Tab.Apps, expanded = railExpanded, modifier = Modifier.focusRequester(appsReq)) { onTab(Tab.Apps) }
+                RailItem(
+                    RailGlyph.Home, "Home", selected = current == Tab.Home, expanded = railExpanded,
+                    canFocus = railExpanded || activeReq == homeReq,
+                    upTarget = askReq, downTarget = liveReq,
+                    modifier = Modifier.focusRequester(homeReq),
+                ) { onTab(Tab.Home) }
+                RailItem(
+                    RailGlyph.Live, "Live TV", selected = current == Tab.Live, expanded = railExpanded,
+                    canFocus = railExpanded || activeReq == liveReq,
+                    upTarget = homeReq, downTarget = moviesReq,
+                    modifier = Modifier.focusRequester(liveReq),
+                ) { onTab(Tab.Live) }
+                RailItem(
+                    RailGlyph.Movies, "Movies", selected = current == Tab.Movies, expanded = railExpanded,
+                    canFocus = railExpanded || activeReq == moviesReq,
+                    upTarget = liveReq, downTarget = seriesReq,
+                    modifier = Modifier.focusRequester(moviesReq),
+                ) { onTab(Tab.Movies) }
+                RailItem(
+                    RailGlyph.Series, "Series", selected = current == Tab.Series, expanded = railExpanded,
+                    canFocus = railExpanded || activeReq == seriesReq,
+                    upTarget = moviesReq, downTarget = appsReq,
+                    modifier = Modifier.focusRequester(seriesReq),
+                ) { onTab(Tab.Series) }
+                RailItem(
+                    RailGlyph.Apps, "Apps", selected = current == Tab.Apps, expanded = railExpanded,
+                    canFocus = railExpanded || activeReq == appsReq,
+                    upTarget = seriesReq, downTarget = settingsReq,
+                    modifier = Modifier.focusRequester(appsReq),
+                ) { onTab(Tab.Apps) }
                 Spacer(Modifier.weight(1f))
-                RailItem(RailGlyph.Settings, "Settings", selected = false, expanded = railExpanded, modifier = Modifier.focusRequester(settingsReq), onClick = onSettings)
+                RailItem(
+                    RailGlyph.Settings, "Settings", selected = false, expanded = railExpanded,
+                    canFocus = railExpanded || activeReq == settingsReq,
+                    upTarget = appsReq, downTarget = FocusRequester.Cancel,
+                    modifier = Modifier.focusRequester(settingsReq), onClick = onSettings,
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun RailItem(
     glyph: RailGlyph,
     label: String,
     selected: Boolean,
     expanded: Boolean,
+    canFocus: Boolean,
+    upTarget: FocusRequester,
+    downTarget: FocusRequester,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -651,6 +698,12 @@ private fun RailItem(
         modifier
             .fillMaxWidth()
             .height(44.dp)
+            .focusProperties {
+                this.canFocus = canFocus
+                up = upTarget
+                down = downTarget
+                left = FocusRequester.Cancel
+            }
             .onFocusChanged { focused = it.isFocused }
             .tvFocusable(RoundedCornerShape(10.dp), scale = 1.03f, ring = false, onClick = onClick)
             .background(bg)
