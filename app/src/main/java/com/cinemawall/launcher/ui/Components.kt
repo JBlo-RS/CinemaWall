@@ -542,8 +542,8 @@ fun AppShell(
 ) {
     val cw = LocalCw.current
     val now = rememberNow()
+    var railHasFocus by remember { mutableStateOf(false) }
     var railExpanded by remember { mutableStateOf(false) }
-    var snapToActiveTick by remember { mutableStateOf(0) }
     val railWidth by animateDpAsState(if (railExpanded) 208.dp else 72.dp, label = "railW")
 
     val searchReq = remember { FocusRequester() }
@@ -566,9 +566,17 @@ fun AppShell(
         else -> homeReq
     }
 
-    LaunchedEffect(snapToActiveTick) {
-        if (snapToActiveTick > 0) {
-            try { activeReq.requestFocus() } catch (_: Exception) {}
+    LaunchedEffect(railHasFocus) {
+        if (railHasFocus) {
+            if (!railExpanded) {
+                railExpanded = true
+                try { activeReq.requestFocus() } catch (_: Exception) {}
+            }
+        } else {
+            // Wait briefly before collapsing so moving Up/Down between sidebar items
+            // (which briefly drops hasFocus between children) never snaps back to activeReq.
+            delay(60)
+            railExpanded = false
         }
     }
 
@@ -598,11 +606,7 @@ fun AppShell(
                         if (railExpanded) Brush.horizontalGradient(listOf(Color(0xF5050508), Color(0xE00A0B10)))
                         else Brush.horizontalGradient(listOf(Color(0xC8000000), Color.Transparent))
                     )
-                    .onFocusChanged { state ->
-                        val entering = !railExpanded && state.hasFocus
-                        railExpanded = state.hasFocus
-                        if (entering) snapToActiveTick++
-                    }
+                    .onFocusChanged { railHasFocus = it.hasFocus }
                     .padding(vertical = 26.dp, horizontal = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
