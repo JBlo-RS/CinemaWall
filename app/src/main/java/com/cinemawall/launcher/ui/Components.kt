@@ -542,9 +542,17 @@ fun AppShell(
 ) {
     val cw = LocalCw.current
     val now = rememberNow()
+    var railReady by remember { mutableStateOf(false) }
     var railHasFocus by remember { mutableStateOf(false) }
     var railExpanded by remember { mutableStateOf(false) }
     val railWidth by animateDpAsState(if (railExpanded) 208.dp else 72.dp, label = "railW")
+
+    // Keep the rail non-focusable briefly on a fresh screen mount so Android never
+    // flashes the sidebar open while the new screen's AutoFocus settles on its content.
+    LaunchedEffect(Unit) {
+        delay(180)
+        railReady = true
+    }
 
     val searchReq = remember { FocusRequester() }
     val askReq = remember { FocusRequester() }
@@ -616,51 +624,51 @@ fun AppShell(
                 Spacer(Modifier.height(10.dp))
                 RailItem(
                     RailGlyph.Search, "Search", selected = activeSearch, expanded = railExpanded,
-                    canFocus = railExpanded || activeReq == searchReq,
+                    canFocus = railReady && (railExpanded || activeReq == searchReq),
                     upTarget = FocusRequester.Cancel, downTarget = askReq,
                     modifier = Modifier.focusRequester(searchReq), onClick = onSearch,
                 )
                 RailItem(
                     RailGlyph.Ask, "Ask AI", selected = current == Tab.Ask, expanded = railExpanded,
-                    canFocus = railExpanded || activeReq == askReq,
+                    canFocus = railReady && (railExpanded || activeReq == askReq),
                     upTarget = searchReq, downTarget = homeReq,
                     modifier = Modifier.focusRequester(askReq),
                 ) { onTab(Tab.Ask) }
                 Spacer(Modifier.height(8.dp))
                 RailItem(
                     RailGlyph.Home, "Home", selected = current == Tab.Home, expanded = railExpanded,
-                    canFocus = railExpanded || activeReq == homeReq,
+                    canFocus = railReady && (railExpanded || activeReq == homeReq),
                     upTarget = askReq, downTarget = liveReq,
                     modifier = Modifier.focusRequester(homeReq),
                 ) { onTab(Tab.Home) }
                 RailItem(
                     RailGlyph.Live, "Live TV", selected = current == Tab.Live, expanded = railExpanded,
-                    canFocus = railExpanded || activeReq == liveReq,
+                    canFocus = railReady && (railExpanded || activeReq == liveReq),
                     upTarget = homeReq, downTarget = moviesReq,
                     modifier = Modifier.focusRequester(liveReq),
                 ) { onTab(Tab.Live) }
                 RailItem(
                     RailGlyph.Movies, "Movies", selected = current == Tab.Movies, expanded = railExpanded,
-                    canFocus = railExpanded || activeReq == moviesReq,
+                    canFocus = railReady && (railExpanded || activeReq == moviesReq),
                     upTarget = liveReq, downTarget = seriesReq,
                     modifier = Modifier.focusRequester(moviesReq),
                 ) { onTab(Tab.Movies) }
                 RailItem(
                     RailGlyph.Series, "Series", selected = current == Tab.Series, expanded = railExpanded,
-                    canFocus = railExpanded || activeReq == seriesReq,
+                    canFocus = railReady && (railExpanded || activeReq == seriesReq),
                     upTarget = moviesReq, downTarget = appsReq,
                     modifier = Modifier.focusRequester(seriesReq),
                 ) { onTab(Tab.Series) }
                 RailItem(
                     RailGlyph.Apps, "Apps", selected = current == Tab.Apps, expanded = railExpanded,
-                    canFocus = railExpanded || activeReq == appsReq,
+                    canFocus = railReady && (railExpanded || activeReq == appsReq),
                     upTarget = seriesReq, downTarget = settingsReq,
                     modifier = Modifier.focusRequester(appsReq),
                 ) { onTab(Tab.Apps) }
                 Spacer(Modifier.weight(1f))
                 RailItem(
                     RailGlyph.Settings, "Settings", selected = false, expanded = railExpanded,
-                    canFocus = railExpanded || activeReq == settingsReq,
+                    canFocus = railReady && (railExpanded || activeReq == settingsReq),
                     upTarget = appsReq, downTarget = FocusRequester.Cancel,
                     modifier = Modifier.focusRequester(settingsReq), onClick = onSettings,
                 )

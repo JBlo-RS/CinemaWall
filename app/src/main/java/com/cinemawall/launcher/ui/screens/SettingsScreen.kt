@@ -92,12 +92,20 @@ fun SettingsScreen(nav: Navigator) {
     val cw = LocalCw.current
     val now = rememberNow()
     var section by remember { mutableStateOf(Section.Live) }
-    val first = remember { FocusRequester() }
+    val backFocus = remember { FocusRequester() }
+    val menuReqs = remember { Section.entries.associateWith { FocusRequester() } }
+    val first = menuReqs.getValue(Section.Live)
     AutoFocus(first)
 
     Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Pill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { nav.back() }
+            Pill(
+                "Back",
+                modifier = Modifier
+                    .focusRequester(backFocus)
+                    .focusProperties { down = first },
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+            ) { nav.back() }
             Text("Settings", color = Color.White, fontSize = 34.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             Text(clock(now), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
@@ -114,35 +122,47 @@ fun SettingsScreen(nav: Navigator) {
         val bannerFocus = LocalUpdateBannerFocus.current
         val paneScroll = remember(section) { ScrollState(0) }
         val paneTopFocus = remember(section) { FocusRequester() }
-        var enterPaneTick by remember { mutableIntStateOf(0) }
-        LaunchedEffect(section, enterPaneTick) {
-            if (enterPaneTick > 0) {
+        var pendingFocusPane by remember { mutableStateOf(false) }
+        LaunchedEffect(section, pendingFocusPane) {
+            if (pendingFocusPane) {
+                pendingFocusPane = false
                 paneScroll.scrollTo(0)
                 delay(35)
                 try { paneTopFocus.requestFocus() } catch (_: Exception) {}
             }
         }
+        val sections = Section.entries
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
             Column(Modifier.width(280.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Section.entries.forEachIndexed { i, s ->
+                sections.forEachIndexed { i, s ->
                     var focused by remember { mutableStateOf(false) }
                     val selected = s == section
+                    val req = menuReqs.getValue(s)
+                    val upReq = if (i == 0) backFocus else menuReqs.getValue(sections[i - 1])
+                    val downReq = if (i < sections.lastIndex) menuReqs.getValue(sections[i + 1]) else FocusRequester.Cancel
                     Box(
                         Modifier.fillMaxWidth().height(50.dp)
-                            .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                            .focusRequester(req)
+                            .focusProperties {
+                                up = upReq
+                                down = downReq
+                                left = FocusRequester.Cancel
+                            }
                             .onFocusChanged { focused = it.isFocused; if (it.isFocused) hovered = s }
                             .onPreviewKeyEvent { e ->
                                 if (e.type == KeyEventType.KeyDown &&
                                     e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
                                 ) {
+                                    hovered = null
                                     section = s
-                                    enterPaneTick++
+                                    pendingFocusPane = true
                                     true
                                 } else false
                             }
                             .tvFocusable(RoundedCornerShape(14.dp), scale = 1.03f, ring = false) {
+                                hovered = null
                                 section = s
-                                enterPaneTick++
+                                pendingFocusPane = true
                             }
                             .background(
                                 when {
@@ -164,11 +184,15 @@ fun SettingsScreen(nav: Navigator) {
             }
             Column(
                 Modifier.weight(1f)
-                    // Pressing Up at the top goes to the update bar if showing, otherwise nowhere.
+                    // Pressing Up at the top goes to the update bar if showing, otherwise nowhere;
+                    // pressing Left always returns cleanly to the currently selected menu tab.
                     .focusProperties {
                         exit = { direction ->
-                            if (direction == FocusDirection.Up) bannerFocus ?: FocusRequester.Cancel
-                            else FocusRequester.Default
+                            when (direction) {
+                                FocusDirection.Up -> bannerFocus ?: FocusRequester.Cancel
+                                FocusDirection.Left -> menuReqs[section] ?: FocusRequester.Default
+                                else -> FocusRequester.Default
+                            }
                         }
                     }
                     .focusGroup()
