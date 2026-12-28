@@ -122,12 +122,11 @@ fun SettingsScreen(nav: Navigator) {
         val bannerFocus = LocalUpdateBannerFocus.current
         val paneScroll = remember(section) { ScrollState(0) }
         val paneTopFocus = remember(section) { FocusRequester() }
-        var pendingFocusPane by remember { mutableStateOf(false) }
-        LaunchedEffect(section, pendingFocusPane) {
-            if (pendingFocusPane) {
-                pendingFocusPane = false
+        var enterPaneRequest by remember { mutableIntStateOf(0) }
+        LaunchedEffect(enterPaneRequest) {
+            if (enterPaneRequest > 0) {
                 paneScroll.scrollTo(0)
-                delay(35)
+                delay(50)
                 try { paneTopFocus.requestFocus() } catch (_: Exception) {}
             }
         }
@@ -155,14 +154,14 @@ fun SettingsScreen(nav: Navigator) {
                                 ) {
                                     hovered = null
                                     section = s
-                                    pendingFocusPane = true
+                                    enterPaneRequest++
                                     true
                                 } else false
                             }
                             .tvFocusable(RoundedCornerShape(14.dp), scale = 1.03f, ring = false) {
                                 hovered = null
                                 section = s
-                                pendingFocusPane = true
+                                enterPaneRequest++
                             }
                             .background(
                                 when {
